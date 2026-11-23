@@ -684,7 +684,7 @@ if (HIGH) { renderer.outputEncoding = THREE.LinearEncoding; renderer.toneMapping
 else { renderer.outputEncoding = THREE.sRGBEncoding; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .86; }
 document.body.prepend(renderer.domElement);
 const BOOT = { t0: performance.now(), marks: [] }, bootMark = n => BOOT.marks.push([n, Math.round(performance.now() - BOOT.t0)]);
-const MAXANISO = renderer.capabilities.getMaxAnisotropy();
+const MAXANISO = Math.min(renderer.capabilities.getMaxAnisotropy(), IS_APPLE_GPU ? 8 : 16);
 // Texture quality (separate from the graphics preset). Low/Medium: the bundled 1K maps (Low = colour only).
 // High / Ultra: 2K photoscanned Poly Haven maps, streamed in after start and kept in the browser cache.
 const GPU_NAME = (() => { try { const g = renderer.getContext(), e = g.getExtension('WEBGL_debug_renderer_info'); return e ? String(g.getParameter(e.UNMASKED_RENDERER_WEBGL)) : ''; } catch (e) { return ''; } })();
@@ -3781,25 +3781,41 @@ function impactSound(point, surface) {
     else src(dur, type, f*rand(.85, 1.15), g, dest, t, q);
   }
 }
+const _impP = V(), _impV = V(), _impN = V();
+const IMPACT_DUST = { concrete: lin(0xbab4a8), metal: lin(0x9a9a9a), wood: lin(0xb08a5a), dirt: lin(0x8a7050), _: lin(0xbbbbbb) };
+const IMPACT_CHIP = { wood: lin(0x6b4a2a), dirt: lin(0x4a3a28), _: lin(0x5a5a56) };
+const FLESH_COL = lin(0x9a1010), FLESH_HOT = lin(0xd01818);
 function impact(point, normal, surface) {
   const n = normal;
   if (point.distanceToSquared(camera.position) > 60*60) return;
   impactSound(point, surface);
+  // under heavy fire, soft-cap sparks so the ring buffer doesn't thrash (nearby look unchanged)
+  const busy = parts.length > 900 ? .45 : parts.length > 550 ? .7 : 1;
   if (surface === 'flesh') {
-    for (let i = 0; i < 5; i++) particle(TX.smoke, point, V(rand(-1, 1), rand(0, 1.2), rand(-1, 1)), rand(.25, .45), .18, 2.2, lin(0x9a1010), false, 0, .85, 3);
-    particle(TX.smoke, point, V(0, .2, 0), .35, .32, .4, lin(0xd01818), false, 0, .7, 4);   // bright red mist puff
+    const nBlood = Math.max(2, Math.round(5 * busy));
+    for (let i = 0; i < nBlood; i++) particle(TX.smoke, point, _impV.set(rand(-1, 1), rand(0, 1.2), rand(-1, 1)), rand(.25, .45), .18, 2.2, FLESH_COL, false, 0, .85, 3);
+    particle(TX.smoke, point, _impV.set(0, .2, 0), .35, .32, .4, FLESH_HOT, false, 0, .7, 4);
     return;
   }
-  const dust = { concrete: 0xbab4a8, metal: 0x9a9a9a, wood: 0xb08a5a, dirt: 0x8a7050 }[surface] || 0xbbbbbb;
-  for (let i = 0; i < 3; i++)
-    particle(TX.smoke, point.clone().addScaledVector(n, .05), n.clone().multiplyScalar(rand(.6, 1.6)).add(V(rand(-.4, .4), rand(.1, .6), rand(-.4, .4))), rand(.6, 1.1), .22, 3, lin(dust), false, 0, .6, 2.5);
-  const sparkN = (surface === 'metal' ? 9 : surface === 'concrete' ? 4 : 0) + (FX_LEVEL === 2 && surface !== 'dirt' ? 3 : 0);
+  const dust = IMPACT_DUST[surface] || IMPACT_DUST._;
+  for (let i = 0; i < 3; i++) {
+    _impP.copy(point).addScaledVector(n, .05);
+    _impV.copy(n).multiplyScalar(rand(.6, 1.6)).add(_impN.set(rand(-.4, .4), rand(.1, .6), rand(-.4, .4)));
+    particle(TX.smoke, _impP, _impV, rand(.6, 1.1), .22, 3, dust, false, 0, .6, 2.5);
+  }
+  let sparkN = (surface === 'metal' ? 9 : surface === 'concrete' ? 4 : 0) + (FX_LEVEL === 2 && surface !== 'dirt' ? 3 : 0);
+  sparkN = Math.round(sparkN * busy);
   if (surface === 'metal' || (surface === 'concrete' && Math.random() < .35)) fxLight(_fxs.copy(point).addScaledVector(n, .15), 0xffb060, surface === 'metal' ? 2.2 : 1.2, .09);
-  for (let i = 0; i < sparkN; i++)
-    particle(TX.spark, point, n.clone().multiplyScalar(rand(2, 5)).add(V(rand(-2.5, 2.5), rand(0, 3), rand(-2.5, 2.5))), rand(.15, .35), .05, -.5, SPARK_COL, true, 9);
-  const chips = surface === 'wood' ? 0x6b4a2a : surface === 'dirt' ? 0x4a3a28 : 0x5a5a56;
-  for (let i = 0; i < 4; i++)
-    particle(TX.spark, point, n.clone().multiplyScalar(rand(1, 3)).add(V(rand(-1.5, 1.5), rand(1, 3), rand(-1.5, 1.5))), rand(.4, .7), .04, 0, lin(chips), false, 12);
+  for (let i = 0; i < sparkN; i++) {
+    _impV.copy(n).multiplyScalar(rand(2, 5)).add(_impN.set(rand(-2.5, 2.5), rand(0, 3), rand(-2.5, 2.5)));
+    particle(TX.spark, point, _impV, rand(.15, .35), .05, -.5, SPARK_COL, true, 9);
+  }
+  const chips = IMPACT_CHIP[surface] || IMPACT_CHIP._;
+  const chipN = Math.max(1, Math.round(4 * busy));
+  for (let i = 0; i < chipN; i++) {
+    _impV.copy(n).multiplyScalar(rand(1, 3)).add(_impN.set(rand(-1.5, 1.5), rand(1, 3), rand(-1.5, 1.5)));
+    particle(TX.spark, point, _impV, rand(.4, .7), .04, 0, chips, false, 12);
+  }
 }
 const decalGeo = new THREE.PlaneGeometry(1, 1), decalSets = {}, DECAL_MAX = 80, _dobj = new THREE.Object3D();
 function decal(point, normal, surface) {
@@ -3821,22 +3837,34 @@ const tracerGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true);
 const tracerMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(7, 5, 2.4), transparent: true, opacity: .85, blending: THREE.AdditiveBlending, depthWrite: false });
 const TRACER_MAX = 96, tracerIM = new THREE.InstancedMesh(tracerGeo, tracerMat, TRACER_MAX);
 tracerIM.count = 0; tracerIM.frustumCulled = false; scene.add(tracerIM);
-const tracers = [], _tm = new THREE.Matrix4(), _tp = V(), _tsc = V();
+const tracers = [], _tm = new THREE.Matrix4(), _tp = V(), _tsc = V(), _trDir = V();
+const TRACER_POOL = Array.from({ length: TRACER_MAX }, () => ({ a: V(), dir: V(), dist: 0, t: 0, onHit: null, r: .012, q: new THREE.Quaternion(), live: false }));
+let tracerLive = 0, tracerNext = 0;
 function tracer(from, to, onHit, r = .012) {
-  if (tracers.length >= TRACER_MAX) { const old = tracers.shift(); if (old.onHit) old.onHit(); }
-  const dir = V().subVectors(to, from), dist = dir.length(); dir.normalize();
-  tracers.push({ a: from.clone(), dir, dist, t: 0, onHit, r, q: new THREE.Quaternion().setFromUnitVectors(Y_AXIS, dir) });
+  // reclaim oldest live slot if the pool is full (same visual cap as before)
+  if (tracerLive >= TRACER_MAX) {
+    for (let k = 0; k < TRACER_MAX; k++) {
+      const old = TRACER_POOL[(tracerNext + k) % TRACER_MAX];
+      if (!old.live) continue;
+      if (old.onHit) old.onHit();
+      old.onHit = null; old.live = false; tracerLive--; break;
+    }
+  }
+  const tr = TRACER_POOL[tracerNext];
+  tracerNext = (tracerNext + 1) % TRACER_MAX;
+  if (tr.live) { if (tr.onHit) tr.onHit(); tracerLive--; }
+  const dist = _trDir.subVectors(to, from).length() || .01; _trDir.multiplyScalar(1 / dist);
+  tr.a.copy(from); tr.dir.copy(_trDir); tr.dist = dist; tr.t = 0; tr.onHit = onHit; tr.r = r;
+  tr.q.setFromUnitVectors(Y_AXIS, _trDir); tr.live = true; tracerLive++;
 }
 function updateTracers(dt) {
   let n = 0;
-  for (let i = tracers.length - 1; i >= 0; i--) {
-    const tr = tracers[i]; tr.t += dt;
+  for (let i = 0; i < TRACER_MAX; i++) {
+    const tr = TRACER_POOL[i]; if (!tr.live) continue;
+    tr.t += dt;
     const head = Math.min(tr.dist, tr.t*260), tail = Math.max(0, tr.t*260 - 5);
     if (head >= tr.dist && tr.onHit) { tr.onHit(); tr.onHit = null; }
-    if (tail >= tr.dist) { tracers.splice(i, 1); continue; }
-  }
-  for (const tr of tracers) {
-    const head = Math.min(tr.dist, tr.t*260), tail = Math.max(0, tr.t*260 - 5);
+    if (tail >= tr.dist) { tr.live = false; tracerLive--; continue; }
     _tp.copy(tr.a).addScaledVector(tr.dir, (head + tail)/2);
     _tm.compose(_tp, tr.q, _tsc.set(tr.r, Math.max(.01, head - tail), tr.r));
     tracerIM.setMatrixAt(n++, _tm);
@@ -5175,23 +5203,26 @@ function fxUpdate(dt) {
   }
   if (dirty) FXP.debris.instanceMatrix.needsUpdate = true;
 }
+const _exP = V(), _exV = V();
 function explode(p, owner, how = 'Frag', o = {}) {
   if (!o.fx) kcEvent('boom', null, p, o.big ? 1 : 0);
   const pos = _ex.copy(p), big = o.big ? 1.6 : 1, R = o.radius || GREN.radius, L = o.lethal || GREN.lethal, MX = o.maxDmg || GREN.maxDmg;
-  boom(pos, big); fxShock(pos, big); fxGlow(V(pos.x, pos.y + .8, pos.z), 7*big, .5); fxDebris(pos, 18*big); 
-  // fireball, sparks, flying dirt, a rising smoke column and a ring of dust pushed out along the ground
-  for (let i = 0; i < 4; i++) particle(TX.spark, V(pos.x, pos.y + .3, pos.z), V(0, rand(.5, 1.5), 0), rand(.08, .14), rand(2.2, 3), 1.2, FIRE_CORE, true, 0, 1, 4);
-  for (let i = 0; i < 22; i++) particle(TX.spark, V(pos.x + rand(-.4, .4)*big, pos.y + rand(0, .6)*big, pos.z + rand(-.4, .4)*big), V(rand(-4, 4)*big, rand(1.5, 6)*big, rand(-4, 4)*big), rand(.18, .38)*big, rand(1.3, 2.2)*big, 1.4, i % 3 ? FIRE_COL : FIRE_COL2, true, 0, .75, 7);
-  for (let i = 0; i < 20; i++) particle(TX.spark, pos, V(rand(-11, 11), rand(2, 12), rand(-11, 11)), rand(.3, .7), .06, -.4, SPARK_COL, true, 11, 1, 1.2);
-  for (let i = 0; i < 26; i++) particle(TX.spark, pos, V(rand(-7, 7), rand(3, 11), rand(-7, 7)), rand(.8, 1.5), .07, 0, DEBRIS_COL, false, 15);
-  // dirt geyser thrown straight up, then a thick smoke column and a dust ring rolling out along the ground
-  for (let i = 0; i < 12; i++) particle(TX.smoke, V(pos.x + rand(-.3, .3), pos.y + .2, pos.z + rand(-.3, .3)), V(rand(-1.6, 1.6), rand(5, 9), rand(-1.6, 1.6)), rand(.9, 1.4), rand(.5, .8), 2.2, DUST_COL, false, 9, .9, .6);
-  for (let i = 0; i < 26; i++) particle(TX.smoke, V(pos.x + rand(-.6, .6)*big, pos.y + rand(0, 1.2)*big, pos.z + rand(-.6, .6)*big), V(rand(-1.6, 1.6), rand(.8, 3.2)*big, rand(-1.6, 1.6)), rand(3, 5)*big, rand(1.3, 2)*big, 2.6, i % 4 ? SMOKE_COL : DUST_COL, false, -.25, .9, 1);
-  for (let i = 0; i < 16; i++) { const a = i/16*6.283 + rand(-.2, .2), s = rand(5, 9); particle(TX.smoke, V(pos.x, pos.y + .15, pos.z), V(Math.cos(a)*s, rand(.1, .6), Math.sin(a)*s), rand(1.3, 2.2), .9, 3.2, DUST_COL, false, 0, .6, 3.2); }
+  const cd0 = pos.distanceTo(camera.position);
+  // full particle count within ~22 m; thin past that (far nades you barely see). combat look unchanged.
+  const fxK = cd0 < 22 ? 1 : cd0 < 45 ? .55 : cd0 < 70 ? .3 : .15;
+  const N = (n) => Math.max(1, Math.round(n * fxK * big));
+  boom(pos, big); fxShock(pos, big); fxGlow(_exP.set(pos.x, pos.y + .8, pos.z), 7*big, .5); fxDebris(pos, 18*big*fxK);
+  for (let i = 0, n = N(4); i < n; i++) particle(TX.spark, _exP.set(pos.x, pos.y + .3, pos.z), _exV.set(0, rand(.5, 1.5), 0), rand(.08, .14), rand(2.2, 3), 1.2, FIRE_CORE, true, 0, 1, 4);
+  for (let i = 0, n = N(22); i < n; i++) particle(TX.spark, _exP.set(pos.x + rand(-.4, .4)*big, pos.y + rand(0, .6)*big, pos.z + rand(-.4, .4)*big), _exV.set(rand(-4, 4)*big, rand(1.5, 6)*big, rand(-4, 4)*big), rand(.18, .38)*big, rand(1.3, 2.2)*big, 1.4, i % 3 ? FIRE_COL : FIRE_COL2, true, 0, .75, 7);
+  for (let i = 0, n = N(20); i < n; i++) particle(TX.spark, pos, _exV.set(rand(-11, 11), rand(2, 12), rand(-11, 11)), rand(.3, .7), .06, -.4, SPARK_COL, true, 11, 1, 1.2);
+  for (let i = 0, n = N(26); i < n; i++) particle(TX.spark, pos, _exV.set(rand(-7, 7), rand(3, 11), rand(-7, 7)), rand(.8, 1.5), .07, 0, DEBRIS_COL, false, 15);
+  for (let i = 0, n = N(12); i < n; i++) particle(TX.smoke, _exP.set(pos.x + rand(-.3, .3), pos.y + .2, pos.z + rand(-.3, .3)), _exV.set(rand(-1.6, 1.6), rand(5, 9), rand(-1.6, 1.6)), rand(.9, 1.4), rand(.5, .8), 2.2, DUST_COL, false, 9, .9, .6);
+  for (let i = 0, n = N(26); i < n; i++) particle(TX.smoke, _exP.set(pos.x + rand(-.6, .6)*big, pos.y + rand(0, 1.2)*big, pos.z + rand(-.6, .6)*big), _exV.set(rand(-1.6, 1.6), rand(.8, 3.2)*big, rand(-1.6, 1.6)), rand(3, 5)*big, rand(1.3, 2)*big, 2.6, i % 4 ? SMOKE_COL : DUST_COL, false, -.25, .9, 1);
+  for (let i = 0, n = N(16); i < n; i++) { const a = i/n*6.283 + rand(-.2, .2), ss = rand(5, 9); particle(TX.smoke, _exP.set(pos.x, pos.y + .15, pos.z), _exV.set(Math.cos(a)*ss, rand(.1, .6), Math.sin(a)*ss), rand(1.3, 2.2), .9, 3.2, DUST_COL, false, 0, .6, 3.2); }
   const top = surfaceBelow(pos.x, pos.z, pos.y + .05);
-  if (pos.y - top < 1.2) decal(V(pos.x, top, pos.z), Y_AXIS, 'scorch');
+  if (pos.y - top < 1.2) decal(_exP.set(pos.x, top, pos.z), Y_AXIS, 'scorch');
   expLightPos.copy(pos); expLightPos.y += .6; expLightT = .45; expLightI = 9*big; expLightCol.setRGB(1, .58, .28);
-  const cd = pos.distanceTo(camera.position);
+  const cd = cd0;
   if (player.alive) {
     const k = clamp(1 - cd/28, 0, 1);
     shake = Math.min(1.5, shake + k*k*1.4); RS.cam.v += k*k*.6; RS.rl.v += rand(-1, 1)*k*k*2;
@@ -7792,7 +7823,7 @@ const _botFrus = new THREE.Frustum(), _botPV = new THREE.Matrix4(), _botSph = ne
 function updateBots(dt) {
   botFrame++;
   camera.updateMatrixWorld(); _botPV.multiplyMatrices(camera.projectionMatrix, _botPV.copy(camera.matrixWorld).invert()); _botFrus.setFromProjectionMatrix(_botPV);
-  const cx = camera.position.x, cz = camera.position.z, spec = SPEC.on ? SPEC.target : null;
+  const cx = camera.position.x, cz = camera.position.z, spec = SPEC.on ? SPEC.target : null, px = player.pos.x, pz = player.pos.z;
   for (let i = 0; i < bots.length; i++) {
     const b = bots[i];
     if (BR.on && b !== spec) {
@@ -7807,6 +7838,21 @@ function updateBots(dt) {
       }
       b.lodDt = 0;
       if (b.alive && !b.group.visible && b.br && b.br.st === 'ground') b.group.visible = true;
+    }
+    // Arena / Warzone: bots past combat range that aren't fighting you update on a stride.
+    // Movement + AI accumulate dt so they don't slow down; aim/shoot/LOS still run when they tick.
+    if (b !== spec && b.alive && !b.remote && !b.mantle) {
+      const d2 = (b.pos.x - px)**2 + (b.pos.z - pz)**2;
+      const hot = b.target === player || (b.lastSeenF === player && now - b.lastSeenT < 3.5) || (b.heard === player && now - b.heardAt < 4);
+      if (!hot && d2 > 42*42) {
+        const stride = d2 > 90*90 ? 4 : d2 > 65*65 ? 3 : 2;
+        b.lodDt = (b.lodDt || 0) + dt;
+        if ((botFrame + i) % stride) continue;
+        const ddt = Math.min(b.lodDt, .14); b.lodDt = 0;
+        updateBot(b, ddt);
+        continue;
+      }
+      b.lodDt = 0;
     }
     updateBot(b, dt);
   }
@@ -7883,7 +7929,8 @@ function updateBot(b, dt) {
   }
   const blind = now < b.blindUntil;
   if (now > b.think && !blind && !b.remote) {
-    b.think = now + .35 + Math.random()*.3;
+    const _pdThink = b.pos.distanceToSquared(player.pos);
+    b.think = now + (_pdThink > 55*55 && b.target !== player ? .7 + Math.random()*.55 : .35 + Math.random()*.3);
     const intel = botHasUav(b);
     let best = null, bs = 1e9, bestVis = false;
     for (const f of fighters) {
@@ -8003,13 +8050,13 @@ function updateBot(b, dt) {
   b.gun.position.z = .2 + mk2*.35; b.gun.position.y = 1.3 + mk2*.06;
   b.headW.set(b.pos.x, b.pos.y + 1.6, b.pos.z); b.bodyW.copy(b.pos);
 
-  const pd = b.pos.distanceTo(player.pos), visibleNear = pd < 70, castNow = pd < 22;
-  if (b.castNow !== castNow && b.model) { b.castNow = castNow; b.model.traverse(o => { if (o.isMesh) o.castShadow = castNow; }); }
-  // off-screen soldiers (behind you, past 8 m) pose every 3rd frame with the time saved up: AI, movement, shooting and
-  // hit zones still update every frame-group, and anything you can see animates at full rate
+  const pd = b.pos.distanceTo(player.pos), visibleNear = pd < 70;
   _botSph.center.set(b.pos.x, b.pos.y + 1, b.pos.z);
-  if (CHAR_LOD.size) charLodApply(b, pd > CHAR_LOD_D && !(SPEC.on && SPEC.target === b) && !(adsK > .5 && pd < 90));   // scoped in: keep full detail
   const offScreen = pd > 8 && !SPEC.on && !KC.on && !_botFrus.intersectsSphere(_botSph);
+  // shadow only within 18 m AND on-screen (off-screen casters still cost the shadow pass)
+  const castNow = pd < 18 && !offScreen;
+  if (b.castNow !== castNow && b.model) { b.castNow = castNow; b.model.traverse(o => { if (o.isMesh) o.castShadow = castNow; }); }
+  if (CHAR_LOD.size) charLodApply(b, pd > CHAR_LOD_D && !(SPEC.on && SPEC.target === b) && !(adsK > .5 && pd < 90));   // scoped in: keep full detail
   animateSoldier(b, dt, b.speed, back, twist, visibleNear, pd > 70 ? 4 : pd > 40 || offScreen ? (offScreen ? Math.max(3, pd > 70 ? 4 : 3) : 2) : 1);
   if (b.drawnHp !== Math.ceil(b.hp)) { b.drawnHp = Math.ceil(b.hp); b.tag.userData.draw(b.hp); }
   b.flash -= dt; b.flashSprite.visible = b.flash > 0;
