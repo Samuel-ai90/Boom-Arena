@@ -4382,7 +4382,7 @@ function realGunDef(model) {
 }
 // load each model once and bake its placement: hide / cut the loose pieces, then turn, scale and centre it
 function loadRealGuns() {
-  const jobs = [];
+  const jobs = [loadViewArms()];   // (the first-person arms rig loads with the guns)
   for (const m in REAL_GUN) for (const v in REAL_GUN[m]) {
     const d = REAL_GUN[m][v]; if (REAL_GUN_SCENE[d.file]) continue;
     jobs.push(new Promise(res => new THREE.GLTFLoader().load(d.file, gl => {
@@ -4869,7 +4869,100 @@ function vmaFingerSkin(o, g) {
   }
   si.needsUpdate = sw.needsUpdate = true;
 }
+// ---- first-person arms rig (weapons/view-arms.glb): sleeves cut from the same CC0 soldier, with slim gloves that have
+// real finger bones (built for Crestfall, see make_view_arms.py there). Preferred over the cut-down soldier above when it
+// loads. Bind pose: arms out along x, palms forward, thumbs up. Poses are per gun type: long guns rest the support hand
+// palm-up under the handguard (fingers round the far side, thumb along the near side); pistols cup the firing hand. ----
+const VA = { scene: null, failed: false, mat: null };
+function loadViewArms() {
+  return new Promise(res => new THREE.GLTFLoader().load('weapons/view-arms.glb', gl => {
+    let sm = null; gl.scene.traverse(o => { if (o.isSkinnedMesh && !sm) sm = o; });
+    const src = sm.material, geo = sm.geometry, col = geo.attributes.color;
+    // the source's vertex colours only mark glove (red) vs sleeve: keep that as a mask so skins dye the sleeves, not the gloves
+    const gl1 = new Float32Array(geo.attributes.position.count); if (col) for (let i = 0; i < gl1.length; i++) gl1[i] = col.getX(i) > .5 ? 1 : 0;
+    geo.setAttribute('opGlove', new THREE.BufferAttribute(gl1, 1)); geo.deleteAttribute('color');
+    const m = new THREE.MeshStandardMaterial({ map: src.map, normalMap: src.normalMap, roughnessMap: src.roughnessMap, metalness: 0, roughness: 1, envMapIntensity: .55, skinning: true });
+    for (const k of ['map', 'normalMap', 'roughnessMap']) if (m[k]) { m[k].anisotropy = MAXANISO; m[k].minFilter = THREE.LinearMipmapLinearFilter; }
+    m.userData.avgL = texAvgLum(m.map); opMaterial(m, 1.15, false, 0);
+    m.onBeforeCompile = function (sh) {   // the operator skin shader, held off the gloves
+      opPatch.call(this, sh);
+      sh.vertexShader = 'attribute float opGlove; varying float vOpGlove;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vOpGlove = opGlove;');
+      sh.fragmentShader = 'varying float vOpGlove;\n' + sh.fragmentShader.replace('diffuseColor.rgb = mix(diffuseColor.rgb, c, opCloth);', 'diffuseColor.rgb = mix(diffuseColor.rgb, c, opCloth*(1. - vOpGlove));');
+    };
+    VA.mat = m; VA.skin = { bodyMats: [m], visorMats: [], opScaleBase: 1.15 }; applyOpSkin(VA.skin, mySkin);
+    VA.scene = gl.scene; VMA.key = ''; res();
+  }, undefined, () => { VA.failed = true; res(); }));
+}
+const VAR_SETS = {
+  long: { sh: { R: [.19, -.24, .12], L: [-.15, -.21, -.12] },
+    R: { f: [-.2, .32, -.93], n: [-1, .08, -.12], curl: [1.25, 1.5, .85], thumb: [.3, .5, .4], swing: 1, thumbAt: [-.012, .06, -.065], back: .05, into: .024, pole: [.5, -.75, .15] },
+    L: { f: [.62, .1, -.78], n: [.3, 1, .12], curl: [1.15, 1.35, .8], thumb: [.15, .1, .1], swing: 0, thumbAt: [-.036, .04, -.08], back: .045, into: .012, pole: [-.3, -.9, .05] } },
+  pistol: { sh: { R: [.16, -.3, .08], L: [-.14, -.3, .04] },
+    R: { f: [-.25, .45, -.86], n: [-1, .05, -.2], curl: [1.3, 1.55, .9], thumb: [.2, .35, .25], swing: 1.05, thumbAt: [-.008, .036, -.07], back: .048, into: .022, pole: [.45, -.85, .1] },
+    L: { f: [.35, .55, -.76], n: [.95, -.15, .3], curl: [1.2, 1.4, .85], thumb: [.1, .15, .1], swing: 1.05, thumbAt: [.004, .03, -.065], back: .045, into: .02, pole: [-.35, -.85, .1] } },
+};
+const VAR_PISTOL = { pistol: 1, mpistol: 1, magnum: 1 };
+function vmArmsBuildRig() {
+  if (VMA.key === 'rig') return VMA.b;
+  VMA.key = 'rig';
+  if (VMA.b) { vmScene.remove(VMA.b.group); VMA.b = null; }
+  try {
+    const b = { group: new THREE.Group(), rig: true, set: '' };
+    const m = THREE.SkeletonUtils.clone(VA.scene); b.model = m; b.group.add(m);
+    m.traverse(o => { if (o.isMesh) { o.material = VA.mat; o.frustumCulled = false; o.castShadow = o.receiveShadow = false; } });
+    b.group.rotation.y = Math.PI; b.group.updateMatrixWorld(true);   // face down the camera (-z)
+    const bone = n => m.getObjectByName(n);
+    const mk = s => { const up = bone('upperarm_' + s), fore = bone('lowerarm_' + s), hand = bone('hand_' + s);
+      return { up, fore, hand, a1: fore.position.clone().normalize(), a2: hand.position.clone().normalize(),
+        l1: fore.position.length(), l2: hand.position.length() }; };
+    b.armR = mk('r'); b.armL = mk('l');
+    if (!b.armR.up || !b.armL.up) throw new Error('arm bones missing');
+    for (const s of ['r', 'l']) {
+      const arm = s === 'r' ? b.armR : b.armL, inv = arm.hand.getWorldQuaternion(new THREE.Quaternion()).invert();
+      const hp = arm.hand.getWorldPosition(V()), f = bone('middle_01_' + s).getWorldPosition(V()).sub(hp).normalize();
+      const t = bone('thumb_02_' + s).getWorldPosition(V()).sub(bone('thumb_01_' + s).getWorldPosition(V()));
+      const nW = s === 'r' ? t.clone().cross(f) : f.clone().cross(t); nW.sub(f.clone().multiplyScalar(nW.dot(f))).normalize();   // out of the palm
+      arm.fB = f.clone().applyQuaternion(inv); arm.nB = nW.clone().applyQuaternion(inv);
+      // each finger joint: its bind rotation and the local axis that folds it toward the palm
+      arm.fingers = [];
+      for (const fn of ['index', 'middle', 'ring', 'pinky', 'thumb']) for (let j = 1; j <= 3; j++) {
+        const bn = bone(`${fn}_0${j}_${s}`); if (!bn) continue;
+        const nx = bone(`${fn}_0${j + 1}_${s}`), bw = bn.getWorldPosition(V());
+        const d = nx ? nx.getWorldPosition(V()).sub(bw).normalize() : V(0, 1, 0).applyQuaternion(bn.getWorldQuaternion(new THREE.Quaternion()));
+        const k = d.clone().cross(nW).normalize().applyQuaternion(bn.getWorldQuaternion(new THREE.Quaternion()).invert());
+        // thumb root also swings about the palm normal, from sticking out sideways round toward the fingers
+        const sw = fn === 'thumb' && j === 1 ? nW.clone().multiplyScalar(s === 'r' ? 1 : -1).applyQuaternion(bn.getWorldQuaternion(new THREE.Quaternion()).invert()) : null;
+        arm.fingers.push({ bn, q0: bn.quaternion.clone(), k, sw, j, thumb: fn === 'thumb', w: fn === 'index' ? .9 : fn === 'pinky' ? 1.08 : 1 });
+      }
+    }
+    b.group.visible = false; vmScene.add(b.group); VMA.b = b;
+  } catch (e) { console.warn('first-person arms rig', e); VA.failed = true; VMA.b = null; VMA.key = ''; }
+  return VMA.b;
+}
+// switch the rig to a gun type's hold: shoulder roots and finger curls
+function vmRigSet(b, setName) {
+  if (b.set === setName) return; b.set = setName;
+  const set = VAR_SETS[setName];
+  for (const [arm, side] of [[b.armR, 'R'], [b.armL, 'L']]) {
+    arm.home = V(...set.sh[side]); arm.up.position.copy(arm.up.parent.worldToLocal(arm.home.clone())); arm.up.updateMatrixWorld(true);
+    const P = set[side];
+    for (const fj of arm.fingers) {
+      fj.bn.quaternion.copy(fj.q0);
+      if (fj.sw && P.swing) fj.bn.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(fj.sw, P.swing));
+      fj.bn.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(fj.k, fj.thumb ? P.thumb[fj.j - 1] : P.curl[fj.j - 1]*fj.w));
+      fj.qPose = fj.bn.quaternion.clone();
+    }
+    arm.thumbRoot = arm.fingers.find(fj => fj.thumb && fj.j === 1);
+  }
+}
+// turn a bone the least way so its local axis points along a world direction (keeps its roll, unlike pointBone)
+function aimBone(bone, axis, dirW) {
+  bone.updateMatrixWorld(true);
+  const qw = bone.getWorldQuaternion(new THREE.Quaternion()), r = new THREE.Quaternion().setFromUnitVectors(axis.clone().applyQuaternion(qw), dirW.clone().normalize());
+  bone.quaternion.copy(bone.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(r.multiply(qw))); bone.updateMatrixWorld(true);
+}
 function vmArmsBuild() {
+  if (VA.scene && !VA.failed) { const r = vmArmsBuildRig(); if (r) return r; }
   const opId = opOk(myOp) ? myOp : 'vanguard', key = opId + '|' + mySkin;
   if (VMA.key === key) return VMA.b;
   if (!OPS[opId] || !OPS[opId].scene) return null;   // still loading
@@ -4949,6 +5042,21 @@ function vmArmsUpdate(g, u) {
   if (!on) return;
   vmRoot.updateMatrixWorld(true); g.updateMatrixWorld(true); b.group.updateMatrixWorld(true);
   g.matrixWorld.decompose(_vaP, _vaQ, _vaX); const gq = _vaQ.clone();
+  if (b.rig) {
+    const setName = VAR_PISTOL[u.model] ? 'pistol' : 'long', set = VAR_SETS[setName]; vmRigSet(b, setName);
+    for (const [arm, side, grp, pt] of [[b.armR, 'R', u.rArm, u.grip], [b.armL, 'L', u.lArm, u.fore]]) {
+      const target = grp.localToWorld(pt.clone()), P = set[side];
+      // a hand that can't reach brings its shoulder forward (the torso isn't drawn), so the arm never snaps straight
+      const reach = (arm.l1 + arm.l2)*.97, home = arm.home, d = home.distanceTo(target);
+      const root = d > reach ? home.clone().lerp(target, (d - reach)/d) : home;
+      arm.up.position.copy(arm.up.parent.worldToLocal(root.clone())); arm.up.updateMatrixWorld(true);
+      vmaHand(arm, gq, target, P, root.clone().add(V(...P.pole)));
+      // the thumb is aimed at a spot on the gun (it lies along the frame / handguard instead of sticking out)
+      const th = arm.thumbRoot;
+      if (th && P.thumbAt) { th.bn.quaternion.copy(th.qPose); aimBone(th.bn, Y_AXIS, grp.localToWorld(pt.clone().add(V(...P.thumbAt))).sub(th.bn.getWorldPosition(V()))); }
+    }
+    return;
+  }
   const sh = b.armR.up.getWorldPosition(V()), shL = b.armL.up.getWorldPosition(V());
   vmaHand(b.armR, gq, u.rArm.localToWorld(u.grip.clone()), VMA_POSE.R, sh.add(V(.5, -.75, .15)));
   vmaHand(b.armL, gq, u.lArm.localToWorld(u.fore.clone()), VMA_POSE.L, shL.add(V(-.25, -.9, .1)));
@@ -8638,6 +8746,7 @@ const vmSkin = { bodyMats: [], visorMats: [], opScaleBase: 3 };
 function applySleeveSkin() {
   if (!vmSkin.bodyMats.length) { opMaterial(GM.sleeve, 3, false, 0); vmSkin.bodyMats.push(GM.sleeve); }
   applyOpSkin(vmSkin, mySkin);
+  if (VA.skin) applyOpSkin(VA.skin, mySkin);   // the first-person arms rig
 }
 // your look changed: your killcam stand-in, your sleeves, and everyone else online
 function opChanged() {
