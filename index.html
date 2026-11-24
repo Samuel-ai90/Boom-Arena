@@ -2170,6 +2170,7 @@ const PROP = {
 const PROPS_ON = store.get('boomProps', 'on') !== 'off' && !MAPDEF.br && QUALITY !== 'low' && QUALITY !== 'mobile' && /^https?:$/.test(location.protocol) && Array.isArray(window.BOOM_HAS);
 const propOn = (...kinds) => PROPS_ON && kinds.every(k => boomHas(PROP[k].file));
 const PROP_SPOTS = {}, PROP_CLASSIC = {}, _propObj = new THREE.Object3D();
+const PROP_PREPASS = !IS_APPLE_GPU && /NVIDIA|GeForce|Quadro|Radeon|AMD|Intel/i.test(GPU_NAME);
 const PROP_DEPTH = new THREE.MeshBasicMaterial({ colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 });
 const prand = (x, z, k = 0) => { const v = Math.sin(x*12.9898 + z*78.233 + k*37.719)*43758.5453; return v - Math.floor(v); };   // stable per place, so every player sees the same pile
 // one instance: bottom centre at (x, y, z), turned by yaw (and tilt, for things lying down), scaled per model axis; tint: brightness variation
@@ -2206,8 +2207,10 @@ function loadRealProps() {
         scene.add(im); n++;
         // depth pre-pass twin (same geometry and instance buffer, drawn first, depth only): crates in a pile overlap
         // each other on screen, and this way the lighting shader runs once per pixel instead of once per layer
-        const pre = new THREE.InstancedMesh(g, PROP_DEPTH, list.length); pre.instanceMatrix = im.instanceMatrix;
-        pre.frustumCulled = true; pre.renderOrder = -1; pre.castShadow = pre.receiveShadow = false; scene.add(pre);
+        // Only on desktop GPUs that shade every layer (NVIDIA / AMD / Intel). Apple GPUs (and other tile-based ones) already
+        // shade each pixel once, so there the twin is pure extra work: every crate's triangles drawn twice, a draw call each.
+        if (PROP_PREPASS) { const pre = new THREE.InstancedMesh(g, PROP_DEPTH, list.length); pre.instanceMatrix = im.instanceMatrix;
+          pre.frustumCulled = true; pre.renderOrder = -1; pre.castShadow = pre.receiveShadow = false; scene.add(pre); }
         if (SHC.statics) { SHC.statics.push(im); im.castShadow = false; SHC.ready = false; renderer.shadowMap.needsUpdate = true; }   // into the cached static shadows
       }
     }
@@ -8999,7 +9002,7 @@ const SETTINGS_UI = {
   ],
   Display: [
     { k: 'texQ', label: 'Texture quality', type: 'seg', opts: [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], note: 'restart to apply · High 2K / Ultra 4K maps' },
-    { k: 'renderScale', label: 'Render resolution', type: 'seg', opts: [['auto', 'Auto'], [2, 'Native'], [1.5, '1.5x'], [1, '1x']], note: 'restart to apply · Auto = 1.5x on Retina Macs' },
+    { k: 'renderScale', label: 'Render resolution', type: 'seg', opts: [['auto', 'Auto'], [2, 'Native'], [1.5, '1.5x'], [1, '1x']], note: 'restart to apply · Auto adapts 0.85x-1.5x to hold your frame rate (starts at 1x on Retina Macs)' },
     { k: 'fov', label: 'Field of view', type: 'range', min: 60, max: 110, step: 1, fmt: v => v + '°' },
     { k: 'showFps', label: 'FPS counter', type: 'toggle' },
     { k: 'perfOverlay', label: 'Performance overlay', type: 'toggle', note: 'FPS, frame times, draw calls (F3)' },
@@ -9914,6 +9917,7 @@ function detectRefresh() {
 }
 function applyPixelRatio() {
   renderer.setPixelRatio(pixelRatio); renderer.setSize(innerWidth, innerHeight);
+  if (finalPass) finalPass.uniforms.sharp.value = pixelRatio >= 1.4 ? 0 : EXTREME ? .2 : .15;   // a light sharpen below Retina density
   if (composer) {
     for (const rt of [composer.renderTarget1, composer.renderTarget2]) if (rt.samples !== undefined && rt.samples !== msaaFor(pixelRatio)) { rt.samples = msaaFor(pixelRatio); rt.dispose(); }
     composer.setPixelRatio(pixelRatio); composer.setSize(innerWidth, innerHeight);
@@ -9924,6 +9928,12 @@ function applyPixelRatio() {
 // several times cheaper on laptop GPUs. Auto mode times these on your machine at load and picks the
 // best one that holds your monitor's refresh rate.
 const PR1 = Math.min(1, MAX_PR), PR_MID = Math.max(PR1, Math.min(MAX_PR, 1.5));
+// Dynamic resolution: the preset's pixel ratio is a ceiling; the game renders at k x that and moves k to hold the frame
+// rate (down fast when frames run long, back up slowly when there's headroom), before it ever drops a graphics preset.
+// Auto on a Retina Mac starts at 1x (less than half the pixels of the old 1.5x start) and climbs only if the GPU keeps up.
+const DRS = { on: S.renderScale === undefined || S.renderScale === 'auto', k: 1, good: 0, lastUp: 0, minPr: .85 };
+if (DRS.on && IS_APPLE_GPU && devicePixelRatio > 1.5 && MAX_PR > 1) DRS.k = 1/MAX_PR;
+const drsPr = pr => DRS.on ? Math.max(Math.min(pr, DRS.minPr), pr*DRS.k) : pr;
 const PRESETS = (() => {
   const all = [
     { name: 'Cinematic', post: true, pr: MAX_PR, rays: 1, bloom: true, motion: true, ao: true, shadow: 4096, every: 1, grass: 1 },
@@ -9962,7 +9972,7 @@ function applyPreset(i) {
   preset = clamp(i, 0, PRESETS.length - 1);
   const P = PRESETS[preset];
   setPost(P.post);
-  if (Math.abs(pixelRatio - P.pr) > .001) { pixelRatio = P.pr; applyPixelRatio(); }
+  if (Math.abs(pixelRatio - drsPr(P.pr)) > .001) { pixelRatio = drsPr(P.pr); applyPixelRatio(); }
   motionBlur = !!P.motion && EXTREME;
   if (raysPass) { raysPass.rays = P.post && P.rays > 0; raysPass.blur.uniforms.rayCount.value = Math.max(8, Math.round(48 * (P.rays || 0))); raysPass.sunVis = 0; }
   if (bloomPass) { bloomPass.enabled = P.post && P.bloom; finalPass.uniforms.bloomK.value = bloomPass.enabled ? 1 : 0; }
@@ -9972,7 +9982,7 @@ function applyPreset(i) {
   // the middle distance stays clear and contrasty; without it the classic fog does the whole job
   scene.fog.density = MAPDEF.fog[1]*(QUALITY === 'mobile' ? 1 : P.post ? .45 : 1.12);
   if (typeof BR !== 'undefined' && BR && BR.baseFog !== undefined) BR.baseFog = scene.fog.density;
-  if (finalPass) finalPass.uniforms.sharp.value = P.pr >= 1.4 ? 0 : EXTREME ? .2 : .15;
+  if (finalPass) finalPass.uniforms.sharp.value = pixelRatio >= 1.4 ? 0 : EXTREME ? .2 : .15;
   if (sun.shadow.mapSize.x !== P.shadow) { sun.shadow.mapSize.set(P.shadow, P.shadow); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
   FX_LEVEL = P.post ? 2 : P.name === 'Fastest' || P.name === 'Mobile' ? 0 : 1;
   sun.shadow.radius = P.post ? 3 : P.pcf ? 1.5 : 1; sun.shadow.normalBias = P.shadow >= 4096 ? .02 : .035;
@@ -10064,7 +10074,7 @@ async function benchmark() {
   if (targetFps >= 90 && pickHalf >= 0) { frameCap = targetFps / 2; return pickHalf; }
   return PRESETS.length - 1;
 }
-const benchKey = () => `boomBench|v6|${MAP_ID}|${innerWidth}x${innerHeight}@${devicePixelRatio}|${targetFps}`;
+const benchKey = () => `boomBench|v7|${MAP_ID}|${innerWidth}x${innerHeight}@${devicePixelRatio}|${targetFps}`;
 function saveBench(p) { store.set(benchKey(), JSON.stringify({ preset: p, cap: frameCap })); }
 const perf = { t: 0, frames: 0, worst: 0, slow: 0, good: 0, probation: 0, blockUntil: 0, floor: 0 };
 // the next cheaper (dir 1) or richer (dir -1) preset with the same post-processing setting; only when there's
@@ -10073,6 +10083,18 @@ function stepPreset(i, dir) {
   const post = !!PRESETS[i].post;
   for (let j = i + dir; j >= 0 && j < PRESETS.length; j += dir) if (!!PRESETS[j].post === post) return j;
   return dir > 0 && i < PRESETS.length - 1 ? i + 1 : -1;
+}
+// one resolution step: returns true if it changed the resolution (then preset stepping waits)
+function drsStep(fps, target, wall) {
+  const P = PRESETS[preset], top = P.pr, lo = Math.min(top, DRS.minPr)/top;
+  let k = DRS.k;
+  if (fps < target*.9 && k > lo + .001) { k = Math.max(lo, k*(fps < target*.7 ? .8 : .9)); DRS.good = 0; }
+  else if (fps >= target*.98 && k < 1) { if (++DRS.good >= 4 && wall - DRS.lastUp > 3) { k = Math.min(1, k + .08); DRS.good = 0; DRS.lastUp = wall; } }
+  else DRS.good = 0;
+  if (Math.abs(k - DRS.k) < .001) return false;
+  DRS.k = k; const pr = drsPr(top);
+  if (Math.abs(pr - pixelRatio) < .02) return false;
+  pixelRatio = pr; applyPixelRatio(); return true;
 }
 function trackPerf(rawDt) {
   perf.t += rawDt; perf.frames++; perf.worst = Math.max(perf.worst, rawDt);
@@ -10087,7 +10109,8 @@ function trackPerf(rawDt) {
     // only step between presets on the same side of post-processing: switching that rebuilds every shader,
     // which is a visible freeze in the middle of a fight
     const up = stepPreset(preset, -1), down = stepPreset(preset, 1), upOk = up >= 0 && up >= perf.floor;
-    if (perf.probation > 0) {
+    if (DRS.on && perf.probation <= 0 && drsStep(fps, target, wall)) { perf.slow = 0; perf.good = 0; }
+    else if (perf.probation > 0) {
       perf.probation--;
       if (!ok && down >= 0) { applyPreset(down); perf.blockUntil = Infinity; perf.probation = 0; perf.slow = 0; }
     } else if (perf.slow >= 2 && down >= 0) { applyPreset(down); perf.slow = 0; perf.good = 0; perf.lastDown = wall; if (AUTO) saveBench(preset); }
