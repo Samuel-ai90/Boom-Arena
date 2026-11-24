@@ -39,7 +39,9 @@ Every key can be changed in **Settings › Controls**. Controllers work too.
 
 ## Graphics
 
-The game tests your computer the first time it loads and picks the best look that holds your screen's refresh rate. You can choose a preset yourself in **Settings › Display**.
+Boom Arena is an installed app, not a web page: it draws straight on the GPU (Metal on a Mac), always uses the fast GPU, keeps full speed when a notification covers the screen, and loads every texture and model from inside the app (no downloads while you play).
+
+The game tests your computer the first time it loads and picks the best look that holds your screen's refresh rate. You can choose a preset yourself in **Settings › Display**. On the Cinematic presets the picture is graded like a camera: an ACES film curve, real distance haze that thickens near the ground and glows toward the sun, contact shadows where things meet the ground, and patchy, sun-dried meadows instead of one flat green.
 
 ## Building the app
 
@@ -64,4 +66,5 @@ The game tests your computer the first time it loads and picks the best look tha
 - Soldier: infantry soldier model by Grab3D (CC0, AI-assisted mesh cleaned up by hand), on the skeleton and idle / walk / jog / sprint animations of the [Universal Animation Library](https://quaternius.com) by Quaternius (CC0).
 - Hit, headshot, kill, explosion and bullet-impact sounds: [Kenney](https://kenney.nl) Impact Sounds and Sci-fi Sounds (CC0).
 - World props (ammo crates, oil drums, jersey barriers, tyres, gas bottles, generator, utility box): photo-scanned models from [Poly Haven](https://polyhaven.com/models) (CC0), simplified and resized for the game: wooden_military_crate, old_military_crate, concrete_road_barrier, Barrel_01, Barrel_02, barrel_03, old_tyre, propane_tank, utility_box_02, portable_generator.
+- Film tone curve: the ACES RRT/ODT fit by Stephen Hill ([BakingLab](https://github.com/TheRealMJP/BakingLab), MIT licence). All other graphics code (haze, ground patches, contact shadows) is the game's own.
 - App shell: [Electron](https://www.electronjs.org) (MIT licence; Electron and Chromium licences are inside the app).

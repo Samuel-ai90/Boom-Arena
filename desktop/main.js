@@ -1,13 +1,21 @@
 // Boom Arena desktop (macOS + Windows): runs the game's own server inside the app (this computer only), so
 // matches with bots work with no browser and no terminal, then opens the game full screen in its own window.
 // F11 (or Ctrl+Cmd+F on a Mac) toggles full screen; the lobby has Exit.
-const { app, BrowserWindow, Menu, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, shell, powerSaveBlocker } = require('electron');
 const path = require('path'), net = require('net'), fs = require('fs');
 const MAC = process.platform === 'darwin';
 app.setName('Boom Arena');
 // the game is tuned for a GPU: never fall back to software rendering because of a blocklist entry
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('enable-gpu-rasterization');
+app.commandLine.appendSwitch('enable-zero-copy');
+// an installed game, not a browser tab: always the fast GPU (dual-GPU Macs and laptops), WebGL straight on Metal on a
+// Mac (ANGLE's Metal backend), and no throttling when a notification or another window covers part of the screen
+app.commandLine.appendSwitch('force_high_performance_gpu');
+if (MAC) app.commandLine.appendSwitch('use-angle', 'metal');
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 
 // A fixed port keeps the page's origin the same every launch, which is where settings, loadouts and progress are
 // saved (localStorage). If something else holds it, any free port is used for that session.
@@ -61,9 +69,11 @@ else {
     win = new BrowserWindow({
       width: 1600, height: 900, minWidth: 960, minHeight: 600, fullscreen: !process.env.BOOM_SELFTEST, backgroundColor: '#070a12', show: false, title: 'Boom Arena',
       icon: path.join(__dirname, '..', 'icons', 'icon-512.png'),
-      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: false, v8CacheOptions: 'bypassHeatCheck' },
     });
     win.once('ready-to-show', () => win.show());
+    // keep macOS App Nap from slowing the game's timers while it's running
+    try { powerSaveBlocker.start('prevent-app-suspension'); } catch (e) {}
     win.webContents.on('before-input-event', (e, i) => {
       if (i.type === 'keyDown' && i.key === 'F11') { e.preventDefault(); win.setFullScreen(!win.isFullScreen()); }
       if (i.type === 'keyDown' && ((i.alt && i.key === 'F4') || (i.meta && i.key.toLowerCase() === 'q'))) app.quit();
