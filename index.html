@@ -682,7 +682,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;   // the soft 36-tap filter costs ~7 ms at Retina resolution for a barely visible difference
 renderer.autoClear = false;
 if (HIGH) { renderer.outputEncoding = THREE.LinearEncoding; renderer.toneMapping = THREE.NoToneMapping; }
-else { renderer.outputEncoding = THREE.sRGBEncoding; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .86; }
+else { renderer.outputEncoding = THREE.sRGBEncoding; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05; }
 document.body.prepend(renderer.domElement);
 const BOOT = { t0: performance.now(), marks: [] }, bootMark = n => BOOT.marks.push([n, Math.round(performance.now() - BOOT.t0)]);
 const MAXANISO = Math.min(renderer.capabilities.getMaxAnisotropy(), IS_APPLE_GPU ? 8 : 16);
@@ -841,7 +841,7 @@ class HazePass extends THREE.Pass {
   }
 }
 const FinalShader = {
-  uniforms: { tDiffuse:{value:null}, tAO:{value:null}, aoK:{value:0}, exposure:{value:.88}, hurt:{value:0}, time:{value:0}, texel:{value:new THREE.Vector2(1/1920, 1/1080)},
+  uniforms: { tDiffuse:{value:null}, tAO:{value:null}, aoK:{value:0}, exposure:{value:1.08}, hurt:{value:0}, time:{value:0}, texel:{value:new THREE.Vector2(1/1920, 1/1080)},
     sunUv:{value:new THREE.Vector2(.5, .5)}, flare:{value:0}, ads:{value:0}, sharp:{value:EXTREME ? .2 : .15}, grain:{value:EXTREME ? .008 : .005}, sat:{value:MAPDEF.br ? 1 : 1.04}, split:{value:1},
     tRays:{value:null}, raysK:{value:0}, tBloom:{value:null}, bloomK:{value:0}, tMask:{value:null}, blurVec:{value:new THREE.Vector2()},
     tHaze:{value:null}, hazeK:{value:0}, hazeCol:{value:new THREE.Color()}, sunHaze:{value:new THREE.Color()} },
@@ -1037,7 +1037,7 @@ scene.add(sky);
   dummy.needsUpdate = true; skyMat.uniforms.tSky.value = dummy;
 }
 // a softer key and a little more sky fill: sunlit walls don't blow out and players in shade stay readable
-const hemiLight = new THREE.HemisphereLight(lin(MAPDEF.hemi[0]), lin(MAPDEF.hemi[1]), 0.22);
+const hemiLight = new THREE.HemisphereLight(lin(MAPDEF.hemi[0]), lin(MAPDEF.hemi[1]), 0.34);   // 1.6: sky fill back up, shade isn't murky
 scene.add(hemiLight);
 // Poly Haven puresky HDRI (bundled 2K JPEG): real daylight for the sky dome and image-based light. Missing file keeps the painted sky.
 (function loadHdri() {
@@ -1055,7 +1055,7 @@ scene.add(hemiLight);
       const pm = new THREE.PMREMGenerator(renderer); pm.compileEquirectangularShader();
       const env = pm.fromEquirectangular(tex).texture;
       scene.environment = env; vmScene.environment = env; pm.dispose();
-      hemiLight.intensity = .12;
+      hemiLight.intensity = .34;   // 1.6: keep the sky fill with the HDRI too (1.4 cut it to .12: murky shade)
     } catch (err) {}
     try {
       const im = tex.image; if (im && im.width) {
@@ -1068,7 +1068,7 @@ scene.add(hemiLight);
     } catch (err) {}
   }, undefined, () => {});
 })();
-const sun = new THREE.DirectionalLight(lin(MAPDEF.sunCol[0]), MAPDEF.sunCol[1]*1.17);   // 1.4: hard midday key, darker fill -> real sun/shade contrast
+const sun = new THREE.DirectionalLight(lin(MAPDEF.sunCol[0]), MAPDEF.sunCol[1]*1.1);   // 1.4: hard midday key, darker fill -> real sun/shade contrast
 sun.position.copy(SUN_DIR).multiplyScalar(110);
 sun.castShadow = true;
 // shadow-only casters (full-detail shrubs whose on-screen copy is LOD'd): hidden except while the shadow map is drawn
@@ -10061,7 +10061,7 @@ function setPost(on) {
   usePost = on;
   renderer.outputEncoding = on ? THREE.LinearEncoding : THREE.sRGBEncoding;
   renderer.toneMapping = on ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = .86;
+  renderer.toneMappingExposure = 1.05;   // 1.6: brighter (1.4's .86 read too dark)
   const seen = new Set();
   const mark = o => { for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) if (!seen.has(m)) { seen.add(m); m.needsUpdate = true; } };
   scene.traverse(mark); vmScene.traverse(mark);

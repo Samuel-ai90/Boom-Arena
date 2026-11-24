@@ -19,7 +19,7 @@ app.whenReady().then(async () => {
   for (const [name, js] of JSON.parse(process.env.LOOK_VARIANTS || '[["base",""]]')) {
     await win.webContents.executeJavaScript(`(() => { ${js}; return 1; })()`).catch(e => console.log('ERR', name, e.message));
     for (const [vn, p, at] of views) {
-      const b64 = await win.webContents.executeJavaScript(`(() => { applyPreset(0); camera.position.set(${p}); camera.lookAt(${at}); camera.updateMatrixWorld(); for (let k = 0; k < 4; k++) { updatePost(1/60); renderFrame(1/60); }
+      const b64 = await win.webContents.executeJavaScript(`(() => { applyPreset(${+(process.env.LOOK_PRESET || 0)}); ${process.env.LOOK_AFTER ? js : ''}; camera.position.set(${p}); camera.lookAt(${at}); camera.updateMatrixWorld(); for (let k = 0; k < 4; k++) { updatePost(1/60); renderFrame(1/60); }
         const gl = renderer.getContext(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, px = new Uint8Array(w*h*4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
         const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'), im = x.createImageData(w, h);
         for (let y = 0; y < h; y++) im.data.set(px.subarray((h - 1 - y)*w*4, (h - y)*w*4), y*w*4);
