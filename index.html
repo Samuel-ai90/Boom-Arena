@@ -3131,14 +3131,38 @@ if (MAPDEF.trees || MAPDEF.rocks) {
   const RN = MAPDEF.rocks ? 160 : 90;
   const rockMat = new THREE.MeshStandardMaterial({ color: lin(MAPDEF.ground === 'sand' ? 0xa07850 : 0x8a857c), roughness: .95, flatShading: true });
   pbrApply(rockMat, 'rock_face', { rep: 1.5, tint: MAPDEF.ground === 'sand' ? 0xc4a07a : 0xb2aea4 });
-  const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), rockMat, RN);
+  const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), rockMat, RN), rockAt = [];
   for (let i = 0; i < RN; i++) {
     let x, z; do { x = rand(-140, 140); z = rand(-140, 140); } while (Math.max(Math.abs(x), Math.abs(z)) < ARENA + 3);
     const big = MAPDEF.rocks && Math.random() < .2 ? rand(3, 7) : 1;
     o.position.set(x, terrainH(x, z), z); o.rotation.set(rand(0, 6), rand(0, 6), rand(0, 6)); o.scale.set(rand(.4, 1.6)*big, rand(.3, 1)*big, rand(.4, 1.6)*big); o.updateMatrix();
-    rocks.setMatrixAt(i, o.matrix);
+    rocks.setMatrixAt(i, o.matrix); rockAt.push([x, o.position.y, z, o.rotation.y, o.scale.x, o.scale.y, o.scale.z]);
   }
   rocks.castShadow = rocks.receiveShadow = true; scene.add(rocks);
+  // 1.5: photo-scanned boulders (Poly Haven, CC0; ~1.2-1.7k triangles each with their 1K colour / normal / roughness
+  // maps) replace the faceted placeholder rocks once they load; same spots and sizes, sitting upright on the ground
+  if (QUALITY !== 'low' && QUALITY !== 'mobile') {
+    const files = ['props/rock_boulder_02.glb', 'props/rock_boulder_04.glb', 'props/rock_boulder_05.glb'].filter(boomHas);
+    if (files.length) Promise.all(files.map(f => new Promise(r => new THREE.GLTFLoader().load(f, g => { let m = null; g.scene.traverse(q => { if (q.isMesh && !m) m = q; }); r(m); }, undefined, () => r(null))))).then(ms => {
+      ms = ms.filter(Boolean); if (!ms.length) return;
+      const tint = lin(MAPDEF.ground === 'sand' ? 0xd8b48c : 0xd2cec6), oo = new THREE.Object3D(), made = [], _v3a = new THREE.Vector3();
+      ms.forEach((m, k) => {
+        const geo = m.geometry; geo.computeBoundingBox(); const bb = geo.boundingBox, rx = Math.max(-bb.min.x, bb.max.x, -bb.min.z, bb.max.z), ry = bb.max.y;
+        const mat = m.material; mat.color.copy(tint); mat.envMapIntensity = .5; for (const t of ['map', 'normalMap', 'roughnessMap']) if (mat[t]) mat[t].anisotropy = Math.min(8, MAXANISO);
+        for (let q = 0; q < 4; q++) {   // one mesh per quarter of the ring around the arena, each with its own bounds, so the far side is culled
+          const list = rockAt.filter((r, i) => i % ms.length === k && (r[0] >= 0 ? 1 : 0) + (r[2] >= 0 ? 2 : 0) === q); if (!list.length) continue;
+          const g2 = new THREE.BufferGeometry(); for (const n in geo.attributes) g2.setAttribute(n, geo.attributes[n]); g2.setIndex(geo.index);
+          const im = new THREE.InstancedMesh(g2, mat, list.length), box = new THREE.Box3();
+          list.forEach(([x, y, z, yaw, sx, sy, sz], i) => { oo.position.set(x, y - .08*sy, z); oo.rotation.set(0, yaw, 0); oo.scale.set(sx/rx, Math.max(sy, .45*Math.min(sx, sz))*1.25/ry, sz/rx); oo.updateMatrix(); im.setMatrixAt(i, oo.matrix);
+            box.expandByPoint(_v3a.set(x, y, z)); });
+          g2.boundingSphere = box.getBoundingSphere(new THREE.Sphere()); g2.boundingSphere.radius += 14;
+          im.castShadow = im.receiveShadow = true; im.frustumCulled = true; made.push(im);
+        }
+      });
+      scene.remove(rocks); rocks.geometry.dispose();
+      for (const im of made) { scene.add(im); if (SHC.statics) { const j = SHC.statics.indexOf(rocks); if (j >= 0) SHC.statics.splice(j, 1); SHC.statics.push(im); im.castShadow = false; SHC.ready = false; renderer.shadowMap.needsUpdate = true; } }
+    });
+  }
 }
 bootMark('world+grass+trees');
 bake(statics, scene, MAPDEF.chunk || 0);
