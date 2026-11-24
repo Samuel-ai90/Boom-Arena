@@ -27,6 +27,7 @@ app.whenReady().then(async () => {
     if (composer) composer.passes.forEach((p, i) => { const pr = p.render.bind(p); const nm = p.constructor.name + i; p.render = function() { sync(); const a = performance.now(); pr(...arguments); sync(); add('pass:' + nm, 0, 0, performance.now() - a); }; });
     const out = { gpu: GPU_NAME, maxPr: MAX_PR, presets: PRESETS.map(p => p.name + '@' + p.pr), runs: [] };
     const want = ${process.env.PROF_PRESETS || '[0, 2]'};
+    const drsK = ${process.env.PROF_DRS_K || 0}; if (drsK && typeof DRS !== 'undefined') DRS.k = drsK;   // e.g. 0.5 = what Auto starts at on a Retina Mac
     for (const i of want) {
       applyPreset(i);
       for (const [vn, p, at] of [['centre', [22, 9, 22], [0, 1, 0]], ['ground', [-20, 1.7, 5], [20, 1.5, 5]], ['corner-out', [-28, 1.7, -28], [-60, 1.5, -40]]]) {
