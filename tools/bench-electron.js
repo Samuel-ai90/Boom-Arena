@@ -37,7 +37,7 @@ app.whenReady().then(async () => {
         camera.position.set(...p); camera.lookAt(...at); camera.updateMatrixWorld(); camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
         { const f = new THREE.Vector3(at[0] - p[0], 0, at[2] - p[2]).normalize(), r = new THREE.Vector3(-f.z, 0, f.x);   // soldiers in view at 6-55 m, as in a firefight
           bots.forEach((b, k) => { if (k > 7) return; b.group.visible = true; b.pos.set(p[0], 0, p[2]).addScaledVector(f, 6 + k*7).addScaledVector(r, (k % 2 ? 1 : -1)*(1 + k*.6)); b.group.position.copy(b.pos);
-            if (typeof charLodApply === 'function') charLodApply(b, b.pos.distanceTo(camera.position) > CHAR_LOD_D); }); }
+            if (typeof charLodApply === 'function') charLodApply(b, typeof charLodLevel === "function" ? charLodLevel(b.pos.distanceTo(camera.position)) : b.pos.distanceTo(camera.position) > CHAR_LOD_D); }); }
         for (let k = 0; k < 3; k++) { renderFrame(1/60); sync(); }
         const t = [];
         for (let k = 0; k < 5; k++) { const a = performance.now(); renderFrame(1/60); sync(); t.push(performance.now() - a); }

@@ -4524,6 +4524,34 @@ function realGunDef(model) {
   return v !== 'classic' && all[v] && REAL_GUN_SCENE[all[v].file] ? all[v] : null;
 }
 // load each model once and bake its placement: hide / cut the loose pieces, then turn, scale and centre it
+function cutLoose(sc, d) {   // drop triangles of loose pieces (spare parts laid out next to the gun in the source file)
+  if (!d.cut) return;
+  {
+        const a = new THREE.Vector3(), b2 = new THREE.Vector3(), c = new THREE.Vector3();
+        sc.traverse(o => { if (!o.isMesh || !o.geometry.index) return;
+          const g = o.geometry, idx = g.index.array, pos = g.attributes.position, keep = [];
+          for (let t = 0; t < idx.length; t += 3) {
+            a.fromBufferAttribute(pos, idx[t]); b2.fromBufferAttribute(pos, idx[t+1]); c.fromBufferAttribute(pos, idx[t+2]); a.add(b2).add(c).multiplyScalar(1/3).applyMatrix4(o.matrixWorld);
+            if (d.cut.some(q => a.x >= q[0] && a.y >= q[1] && a.z >= q[2] && a.x <= q[3] && a.y <= q[4] && a.z <= q[5])) continue;
+            keep.push(idx[t], idx[t+1], idx[t+2]);
+          }
+          g.setIndex(keep); });
+      }
+}
+// Third-person copies (bots, other players, the kill cam): the same gun simplified to ~15% of the triangles
+// (weapons/*-lo.glb), wearing the full model's own materials, so camos and finishes match. At third-person size the
+// difference doesn't show; four bots with LMGs used to push 150k triangles just for their guns.
+function loadRealGunLo(d, h, sc) {
+  return new Promise(res => new THREE.GLTFLoader().load(d.file.replace(/\.glb$/, '-lo.glb'), gl => {
+    const lo = gl.scene, byName = {};
+    sc.traverse(o => { if (o.isMesh) byName[o.name] = o; });
+    let ok = true; lo.traverse(o => { if (!o.isMesh) return; const src = byName[o.name]; if (!src) { ok = false; return; } o.material = src.material; o.visible = src.visible; });
+    if (!ok) return res();
+    const h2 = new THREE.Group(); h2.add(lo); h2.rotation.copy(h.rotation); h2.scale.copy(h.scale); h2.position.copy(h.position); h2.updateMatrixWorld(true);
+    cutLoose(lo, d);
+    REAL_GUN_SCENE[d.file + '|lo'] = h2; res();
+  }, undefined, () => res()));
+}
 function loadRealGuns() {
   const jobs = [loadViewArms()];   // (the first-person arms rig loads with the guns)
   for (const m in REAL_GUN) for (const v in REAL_GUN[m]) {
@@ -4539,18 +4567,8 @@ function loadRealGuns() {
       const k = d.len / (b.max.z - b.min.z); h.scale.setScalar(k); h.updateMatrixWorld(true);
       b = new THREE.Box3(); sc.traverse(o => { if (o.isMesh && o.visible) b.expandByObject(o); });
       h.position.set(-(b.min.x + b.max.x)/2, 0, -b.max.z); h.updateMatrixWorld(true);
-      if (d.cut) {   // drop triangles of loose pieces (spare parts laid out next to the gun in the source file)
-        const a = new THREE.Vector3(), b2 = new THREE.Vector3(), c = new THREE.Vector3();
-        sc.traverse(o => { if (!o.isMesh || !o.geometry.index) return;
-          const g = o.geometry, idx = g.index.array, pos = g.attributes.position, keep = [];
-          for (let t = 0; t < idx.length; t += 3) {
-            a.fromBufferAttribute(pos, idx[t]); b2.fromBufferAttribute(pos, idx[t+1]); c.fromBufferAttribute(pos, idx[t+2]); a.add(b2).add(c).multiplyScalar(1/3).applyMatrix4(o.matrixWorld);
-            if (d.cut.some(q => a.x >= q[0] && a.y >= q[1] && a.z >= q[2] && a.x <= q[3] && a.y <= q[4] && a.z <= q[5])) continue;
-            keep.push(idx[t], idx[t+1], idx[t+2]);
-          }
-          g.setIndex(keep); });
-      }
-      REAL_GUN_SCENE[d.file] = h; res();
+      cutLoose(sc, d);
+      REAL_GUN_SCENE[d.file] = h; loadRealGunLo(d, h, sc).then(res);
     }, undefined, () => res())));
   }
   return Promise.all(jobs);
@@ -4573,10 +4591,10 @@ function holoSight(p, y, z) {
   return hs;
 }
 // swap the procedural body for the realistic model; returns false (keep the classic build) if it isn't available
-function realGun(g, u, model) {
+function realGun(g, u, model, lo) {
   const d = realGunDef(model); if (!d) return false;
   const body = new THREE.Group(); body.position.set(...d.off); g.add(body);
-  const m = REAL_GUN_SCENE[d.file].clone(true); body.add(m);
+  const m = (lo && REAL_GUN_SCENE[d.file + '|lo'] || REAL_GUN_SCENE[d.file]).clone(true); body.add(m);
   g.updateMatrixWorld(true);
   u.mag = null;
   if (d.mag) {   // the magazine on its own pivot (top of the mag): reloads drop it out, an extended mag stretches down
@@ -4694,10 +4712,10 @@ function gunDetail(g, u, model) {
   if (D[model]) D[model]();
 }
 const sxk = k => k ? 1 : -1;
-function buildGun(model, withArms, skinId, att) {
+function buildGun(model, withArms, skinId, att, lo) {
   const g = new THREE.Group(), u = g.userData;
   let grip, fore;
-  if (realGun(g, u, model)) { grip = u.real.grip; fore = u.real.fore; }
+  if (realGun(g, u, model, lo)) { grip = u.real.grip; fore = u.real.fore; }
   if (!u.real && (model === 'pistol' || model === 'mpistol')) {
     // striker-fired M9 / select-fire G18: polymer frame, steel slide on
     // its own group so it cycles on every shot and locks back on empty; serrations, ported top, dovetail sights
@@ -5379,20 +5397,29 @@ const OP_LIGHT = TEXQ === 'low' || TEXQ === 'medium';   // operator textures: 10
 // Character LOD: soldiers past CHAR_LOD_D draw the operator's light mesh (same skeleton, bind pose and UVs, about half
 // the triangles) with the full-quality material. hi geometry -> lo geometry, filled in the background after load.
 const CHAR_LOD = new Map(), CHAR_LOD_D = 10;   // the full-detail body only up close (and in the lobby); past that the lighter one looks the same
+// Three tiers: full (81k triangles) inside 10 m, light (45k) to 26 m, far (13k, operators/soldier-far.glb) beyond: at that
+// range a soldier is a few dozen pixels tall and the far mesh is indistinguishable, at a sixth of the vertex and shadow cost.
+const CHAR_FAR_D = 26;
+const charLodLevel = d => d > CHAR_FAR_D ? 2 : d > CHAR_LOD_D ? 1 : 0;
 function charLodLoad(file, hiScene) {
   if (OP_LIGHT) return;
-  new THREE.GLTFLoader().load('operators/' + file + '-lo.glb', g => {
+  const tier = (suffix, lvl) => new THREE.GLTFLoader().load('operators/' + file + suffix + '.glb', g => {
     const hi = [], lo = []; hiScene.traverse(o => { if (o.isSkinnedMesh) hi.push(o); }); g.scene.traverse(o => { if (o.isSkinnedMesh) lo.push(o); });
     if (hi.length !== lo.length) return;
     hi.forEach((h, i) => { const lg = lo[i].geometry; if (h.skeleton.bones.length !== lo[i].skeleton.bones.length) return;
       lg.boundingSphere = h.geometry.boundingSphere ? h.geometry.boundingSphere.clone() : null; if (!lg.boundingSphere) { lg.computeBoundingSphere(); lg.boundingSphere.radius *= 1.7; } lg.userData.cullPad = true;
-      CHAR_LOD.set(h.geometry, lg); CHAR_LOD.set(lg, h.geometry); lg.userData.isLo = true; });
+      const tiers = CHAR_LOD.get(h.geometry) || [h.geometry, null, null]; tiers[lvl] = lg;
+      CHAR_LOD.set(h.geometry, tiers); CHAR_LOD.set(lg, tiers); lg.userData.lodLvl = lvl; });
   }, undefined, () => {});
+  tier('-lo', 1); tier('-far', 2);
 }
-function charLodApply(b, far) {
-  if (!b.model || b.lodFar === far) return;
-  b.lodFar = far;
-  b.model.traverse(o => { if (!o.isSkinnedMesh) return; const alt = CHAR_LOD.get(o.geometry); if (alt && !!alt.userData.isLo === far) o.geometry = alt; });
+// lvl: 0 full, 1 light, 2 far (true / false still mean light / full); a missing tier falls back to the next finer one
+function charLodApply(b, lvl) {
+  lvl = lvl === true ? 1 : lvl === false ? 0 : lvl;
+  if (!b.model || b.lodLvl === lvl) return;
+  b.lodLvl = lvl;
+  b.model.traverse(o => { if (!o.isSkinnedMesh) return; const t = CHAR_LOD.get(o.geometry); if (!t) return;
+    let g = null; for (let l = lvl; l >= 0 && !g; l--) g = t[l]; if (g && o.geometry !== g) o.geometry = g; });
 }
 async function loadCC0(file) {
   let res = await fetch('operators/' + file + (OP_LIGHT ? '-lo' : '-hi') + '.glb');
@@ -5636,7 +5663,7 @@ function setOperator(b, opId, skinId) {
     });
     b.kitAcc = null;
     if (op.kit) opKitBuild(b, model, op.kit);
-    b.group.add(model); b.model = model; b.lodFar = false; b.opId = op.id; b.opScale = op.scale; b.castNow = undefined; b.pose = undefined;
+    b.group.add(model); b.model = model; b.lodLvl = 0; b.opId = op.id; b.opScale = op.scale; b.castNow = undefined; b.pose = undefined;
     b.mixer = new THREE.AnimationMixer(model); b.acts = {};
     for (const n of ['Idle', 'Walk', 'Run', 'Sprint']) {
       const clip = op.clips.find(c => c.name === n);
@@ -5966,7 +5993,7 @@ function makeBot(name, color) {
   const picks = ['ar', 'ar', 'ar', 'smg', 'smg', 'shotgun', 'sniper', 'lmg', 'lmg', 'dmr'];
   b.wid = b.homeWid = WID[picks[Math.floor(Math.random()*picks.length)]]; b.burstLeft = 0;
   const fieldGun = ['factory', 'factory', 'factory', 'woodland', 'multicam', 'desert', 'digital'], bw = WEAPONS[b.wid], skin = fieldGun[Math.floor(Math.random() * fieldGun.length)];
-  const gun = buildGun(bw.model, false, skin);
+  const gun = buildGun(bw.model, false, skin, undefined, true);
   gun.traverse(o => { if (o.isMesh) o.castShadow = false; });
   const gunParts = []; gun.traverse(o => { if (o.isMesh) gunParts.push(o); }); bake(gunParts, gun);
   gun.rotation.y = Math.PI; gun.scale.setScalar(GUN3P[bw.model] || 1.12); gun.position.set(-.13, 1.32, .17); b.pivot.add(gun); b.gun = gun;
@@ -8171,7 +8198,7 @@ function updateBot(b, dt) {
   // shadow only within 18 m AND on-screen (off-screen casters still cost the shadow pass)
   const castNow = pd < 18 && !offScreen;
   if (b.castNow !== castNow && b.model) { b.castNow = castNow; b.model.traverse(o => { if (o.isMesh) o.castShadow = castNow; }); }
-  if (CHAR_LOD.size) charLodApply(b, pd > CHAR_LOD_D && !(SPEC.on && SPEC.target === b) && !(adsK > .5 && pd < 90));   // scoped in: keep full detail
+  if (CHAR_LOD.size) charLodApply(b, (SPEC.on && SPEC.target === b) || (adsK > .5 && pd < 90) ? 0 : charLodLevel(pd));   // scoped in: keep full detail
   animateSoldier(b, dt, b.speed, back, twist, visibleNear, pd > 70 ? 4 : pd > 40 || offScreen ? (offScreen ? Math.max(3, pd > 70 ? 4 : 3) : 2) : 1);
   if (b.drawnHp !== Math.ceil(b.hp)) { b.drawnHp = Math.ceil(b.hp); b.tag.userData.draw(b.hp); }
   b.flash -= dt; b.flashSprite.visible = b.flash > 0;
@@ -9871,7 +9898,7 @@ function setAvatarGun(b, wid, force) {
   let gun = cache[key];
   if (!gun) {
     const bw = WEAPONS[wid];
-    gun = buildGun(bw.model, false, camo);
+    gun = buildGun(bw.model, false, camo, undefined, true);
     const parts = []; gun.traverse(o => { if (o.isMesh) parts.push(o); }); bake(parts, gun);
     gun.rotation.y = Math.PI; gun.scale.setScalar(GUN3P[bw.model] || 1.12); gun.position.set(-.13, 1.32, .17);
     if (gun.userData.glint) gun.userData.glint.visible = false;
