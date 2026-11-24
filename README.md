@@ -41,7 +41,7 @@ Every key can be changed in **Settings › Controls**. Controllers work too.
 
 Boom Arena is an installed app, not a web page: it draws straight on the GPU (Metal on a Mac), always uses the fast GPU, keeps full speed when a notification covers the screen, and loads every texture and model from inside the app (no downloads while you play).
 
-The game tests your computer the first time it loads and picks the best look that holds your screen's refresh rate. You can choose a preset yourself in **Settings › Display**. On the Cinematic presets the picture is graded like a camera: an ACES film curve, real distance haze that thickens near the ground and glows toward the sun, contact shadows where things meet the ground, and patchy, sun-dried meadows instead of one flat green.
+The game tests your computer the first time it loads and picks the best look that holds your screen's refresh rate. With the render scale on Auto it also adjusts resolution on the fly (it starts at 1x on Retina Macs) to hold the frame rate before changing anything else, and far soldiers, guns and bushes switch to lighter models. You can choose a preset yourself in **Settings › Display**. On the Cinematic presets the picture is graded like a camera: an ACES film curve, real distance haze that thickens near the ground and glows toward the sun, contact shadows where things meet the ground, and patchy, sun-dried meadows instead of one flat green.
 
 ## Building the app
 
