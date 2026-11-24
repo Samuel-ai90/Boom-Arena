@@ -10,11 +10,9 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Boom Arena">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
   :root{--glass:rgba(12,16,30,.48);--line:rgba(255,255,255,.1);--accent:#ff8a2b}
-  html,body{margin:0;height:100%;overflow:hidden;background:#0b1020;font-family:Rajdhani,system-ui,sans-serif;user-select:none;color:#fff}
+  html,body{margin:0;height:100%;overflow:hidden;background:#0b1020;font-family:Rajdhani,'Boom Condensed',system-ui,sans-serif;user-select:none;color:#fff}
   canvas{display:block}
   .glass{background:var(--glass);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:10px}
   #hud{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .3s}
@@ -714,7 +712,7 @@ const POST_VS = `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMa
 class RaysPass extends THREE.Pass {
   constructor() {
   super();
-  this.needsSwap = false; this.sunVis = 0; this.scale = .25; this.strength = EXTREME ? 1.1 : .85;
+  this.needsSwap = false; this.sunVis = 0; this.scale = .25; this.strength = EXTREME ? .5 : .42;   // sunbeams as a hint, not a veil over the whole frame
   const opts = { type: THREE.HalfFloatType, depthBuffer: false, stencilBuffer: false };
   this.rtA = new THREE.WebGLRenderTarget(4, 4, opts); this.rtB = new THREE.WebGLRenderTarget(4, 4, opts);
   this.mask = new THREE.ShaderMaterial({ uniforms: { tDiffuse: { value: null } }, vertexShader: POST_VS, depthTest: false, depthWrite: false,
@@ -759,7 +757,7 @@ class AOPass extends THREE.Pass {
   this.rtA = new THREE.WebGLRenderTarget(4, 4, opts); this.rtB = new THREE.WebGLRenderTarget(4, 4, opts);
   const common = `uniform sampler2D tDepth; uniform mat4 projInv; varying vec2 vUv;
     vec3 viewPos(vec2 uv){ float d=texture2D(tDepth,uv).x; vec4 p=projInv*vec4(uv*2.-1.,d*2.-1.,1.); return p.xyz/p.w; }`;
-  this.ao = new THREE.ShaderMaterial({ uniforms: { tDepth: { value: depthTex }, projInv: { value: new THREE.Matrix4() }, py: { value: 1 }, texel: { value: new THREE.Vector2() }, radius: { value: .9 }, strength: { value: 2 } },
+  this.ao = new THREE.ShaderMaterial({ uniforms: { tDepth: { value: depthTex }, projInv: { value: new THREE.Matrix4() }, py: { value: 1 }, texel: { value: new THREE.Vector2() }, radius: { value: 1.25 }, strength: { value: 2.7 } },
     vertexShader: POST_VS, depthTest: false, depthWrite: false,
     fragmentShader: common + `uniform vec2 texel; uniform float py, radius, strength;
       void main(){
@@ -803,13 +801,55 @@ class AOPass extends THREE.Pass {
     finalPass.uniforms.tAO.value = this.rtA.texture;
   }
 }
+// Aerial perspective: real air between you and anything far away. From the depth buffer (half resolution, before your
+// own gun is drawn) this works out how much air each pixel looks through, thicker near the ground and thinner up high,
+// plus how much that air is lit from behind by the sun. The final pass blends far geometry toward the sky's own colour
+// and softens its contrast, so distance reads like a camera photo instead of a flat game scene. One depth tap a pixel.
+const HAZE = { L: .7, sun: .16 };   // brightness of the air's own colour, and of the sun glow through it
+class HazePass extends THREE.Pass {
+  constructor(depthTex) {
+  super();
+  this.needsSwap = false; this.on = false; this.scale = .5;
+  this.rt = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false, stencilBuffer: false });
+  this.mat = new THREE.ShaderMaterial({ uniforms: { tDepth: { value: depthTex }, projInv: { value: new THREE.Matrix4() }, camWorld: { value: new THREE.Matrix4() }, sunDir: { value: SUN_DIR },
+      dens: { value: MAPDEF.fog[1]*.45 }, hFall: { value: .04 }, groundY: { value: 0 } },
+    vertexShader: POST_VS, depthTest: false, depthWrite: false,
+    fragmentShader: `uniform sampler2D tDepth; uniform mat4 projInv, camWorld; uniform vec3 sunDir; uniform float dens, hFall, groundY; varying vec2 vUv;
+      void main(){
+        float d=texture2D(tDepth,vUv).x;
+        vec4 p=projInv*vec4(vUv*2.-1.,min(d,.99999)*2.-1.,1.); vec3 v=p.xyz/p.w;
+        float dist=min(length(v),1400.); vec3 wd=normalize(mat3(camWorld)*v);
+        // optical depth through air whose density falls off exponentially with height above the ground
+        float y0=max(camWorld[3].y-groundY,0.), k=hFall*wd.y*dist;
+        float od=dens*exp(-hFall*y0)*dist*(abs(k)>1e-3 ? (1.-exp(-k))/k : 1.);
+        float haze=1.-exp(-od);
+        float mie=pow(max(dot(wd,sunDir),0.),6.);   // forward scattering: air glows toward the sun
+        gl_FragColor=vec4(haze,mie,0.,1.);
+      }` });
+  this.quad = new THREE.FullScreenQuad(this.mat);
+  }
+  setSize(w, h) { this.rt.setSize(Math.max(4, Math.round(w*this.scale)), Math.max(4, Math.round(h*this.scale))); }
+  render(r) {
+    finalPass.uniforms.hazeK.value = this.on ? 1 : 0;
+    if (!this.on) return;
+    const u = this.mat.uniforms; u.projInv.value.copy(camera.projectionMatrixInverse); u.camWorld.value.copy(camera.matrixWorld);
+    if (typeof groundH === 'function') u.groundY.value = groundH(camera.position.x, camera.position.z);
+    r.setRenderTarget(this.rt); this.quad.render(r);
+  }
+}
 const FinalShader = {
   uniforms: { tDiffuse:{value:null}, tAO:{value:null}, aoK:{value:0}, exposure:{value:.94}, hurt:{value:0}, time:{value:0}, texel:{value:new THREE.Vector2(1/1920, 1/1080)},
-    sunUv:{value:new THREE.Vector2(.5, .5)}, flare:{value:0}, ads:{value:0}, sharp:{value:EXTREME ? .2 : .15}, grain:{value:EXTREME ? .008 : .005}, sat:{value:MAPDEF.br ? .94 : .98}, split:{value:1},
-    tRays:{value:null}, raysK:{value:0}, tBloom:{value:null}, bloomK:{value:0}, tMask:{value:null}, blurVec:{value:new THREE.Vector2()} },
+    sunUv:{value:new THREE.Vector2(.5, .5)}, flare:{value:0}, ads:{value:0}, sharp:{value:EXTREME ? .2 : .15}, grain:{value:EXTREME ? .008 : .005}, sat:{value:MAPDEF.br ? 1 : 1.04}, split:{value:1},
+    tRays:{value:null}, raysK:{value:0}, tBloom:{value:null}, bloomK:{value:0}, tMask:{value:null}, blurVec:{value:new THREE.Vector2()},
+    tHaze:{value:null}, hazeK:{value:0}, hazeCol:{value:new THREE.Color()}, sunHaze:{value:new THREE.Color()} },
   vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-  fragmentShader: `uniform sampler2D tDiffuse, tRays, tBloom, tMask, tAO; uniform float aoK, exposure, hurt, time, flare, ads, sharp, grain, raysK, bloomK, sat, split; uniform vec2 texel, sunUv, blurVec; varying vec2 vUv;
-    vec3 aces(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
+  fragmentShader: `uniform sampler2D tDiffuse, tRays, tBloom, tMask, tAO, tHaze; uniform float aoK, exposure, hurt, time, flare, ads, sharp, grain, raysK, bloomK, sat, split, hazeK; uniform vec2 texel, sunUv, blurVec; uniform vec3 hazeCol, sunHaze; varying vec2 vUv;
+    // ACES RRT+ODT fit (Stephen Hill): the film curve real-time PBR is graded with. Bright colours roll toward white the
+    // way a camera sensor does instead of going neon, and shadows keep their hue.
+    vec3 aces(vec3 v){
+      v=mat3(.59719,.07600,.02840,.35458,.90834,.13383,.04823,.01566,.83777)*v;
+      vec3 a=v*(v+.0245786)-.000090537, b=v*(.983729*v+.4329510)+.238081;
+      return clamp(mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602)*(a/b),0.,1.); }
     float hash(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
     vec3 ghost(vec2 asp, vec2 pos, float size, vec3 col){ float r=length((vUv-pos)*asp); return col*smoothstep(size,size*.55,r); }
     void main(){
@@ -818,8 +858,9 @@ const FinalShader = {
       // color fringing only when you're hurt (the extra taps are skipped otherwise)
       if (ab>.0002) c=vec3(texture2D(tDiffuse,vUv+d*ab).r, texture2D(tDiffuse,vUv).g, texture2D(tDiffuse,vUv-d*ab).b);
       else c=texture2D(tDiffuse,vUv).rgb;
+      float sceneA=texture2D(tDiffuse,vUv).a;   // the sky writes alpha 0
       // the gun's silhouette (quarter res): no motion blur or sunbeams on your own weapon
-      float gun=(raysK>.001||aoK>.001||dot(blurVec,blurVec)>1e-6||ads>.01)?texture2D(tMask,vUv).r:0.;
+      float gun=(raysK>.001||aoK>.001||hazeK>.001||dot(blurVec,blurVec)>1e-6||ads>.01)?texture2D(tMask,vUv).r:0.;
       // camera-rotation motion blur, only on frames you're turning
       if (dot(blurVec,blurVec)>1e-6) {
         vec3 acc=c;
@@ -840,6 +881,13 @@ const FinalShader = {
         c=mix(c,b*.25,k);
       }
       if (aoK>.001) c*=mix(1.,texture2D(tAO,vUv).r,aoK*(1.-gun));
+      // aerial perspective: far geometry loses contrast and takes on the colour of the lit air in front of it
+      if (hazeK>.001) {
+        vec2 hz=texture2D(tHaze,vUv).rg; float h=hz.r*hazeK*clamp(sceneA,0.,1.)*(1.-gun);
+        float L0=dot(c,vec3(.2126,.7152,.0722));
+        c=mix(c,vec3(L0),h*.45);
+        c=mix(c,hazeCol+sunHaze*hz.g,h*.82);
+      }
       // sunbeams and bloom glow, computed small and added here
       if (raysK>.001) c+=texture2D(tRays,vUv).r*raysK*(1.-gun)*vec3(1.,.8,.58);
       if (bloomK>.001) c+=texture2D(tBloom,vUv).rgb*bloomK*(1.-gun*.6);
@@ -857,7 +905,7 @@ const FinalShader = {
       }
       // soft shoulder before the curve: sunlit walls roll off instead of clipping, so targets in front of them stay readable
       float pk=max(c.r,max(c.g,c.b)); c*=(1.+pk*.06)/(1.+pk*.16);
-      c=aces(c*exposure*0.85);
+      c=aces(c*exposure*1.6);
       c=pow(c,vec3(1./2.2));
       float l=dot(c,vec3(.2126,.7152,.0722));
       c=mix(vec3(l),c,sat-hurt*.7);
@@ -871,7 +919,7 @@ const FinalShader = {
       gl_FragColor=vec4(c,1.);
     }`,
 };
-let composer = null, finalPass = null, bloomPass = null, raysPass = null, aoPass = null, motionBlur = EXTREME;
+let composer = null, finalPass = null, bloomPass = null, raysPass = null, aoPass = null, hazePass = null, motionBlur = EXTREME;
 if (HIGH) {
   const size = renderer.getDrawingBufferSize(new THREE.Vector2());
   const params = { type: THREE.HalfFloatType, format: THREE.RGBAFormat };
@@ -886,9 +934,12 @@ if (HIGH) {
   composer.addPass(new THREE.RenderPass(scene, camera));
   aoPass = new AOPass(rt.depthTexture);
   composer.addPass(aoPass);
+  hazePass = new HazePass(rt.depthTexture);
+  composer.addPass(hazePass);
   composer.addPass({ enabled:true, needsSwap:false, renderToScreen:false, clear:false, setSize(){},
     render(r, w, read) { r.setRenderTarget(read); r.clearDepth(); r.render(vmScene, vmCamera); } });
   finalPass = new THREE.ShaderPass(FinalShader);
+  finalPass.uniforms.tHaze.value = hazePass.rt.texture;
   raysPass = new RaysPass();
   composer.addPass(raysPass);
   finalPass.uniforms.tRays.value = raysPass.rtB.texture; finalPass.uniforms.tMask.value = raysPass.rtMask.texture;
@@ -1609,12 +1660,14 @@ async function pbrHiRes(name, kind, e) {
   const map = { d: 'diff', n: 'nor_gl', r: 'rough', ao: 'ao' }[kind];
   if (kind === 'ao') return;   // 1K AO is enough; we do not bundle 2K AO (avoids 404s)
   // Ultra: try the 4K scan (full VRAM) when we're online; High and Ultra both prefer the bundled 2K WebP so it works offline.
-  if (TEX_RES === '4k' && map && window.BOOM_TEX && BOOM_TEX[name] && BOOM_TEX[name].ph) {
+  // the installed app ships its maps: no downloads mid-match (window.boomDesktop is the app's preload bridge)
+  const remoteOk = !window.boomDesktop;
+  if (remoteOk && TEX_RES === '4k' && map && window.BOOM_TEX && BOOM_TEX[name] && BOOM_TEX[name].ph) {
     if (await pbrFetch(`https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/${name}/${name}_${map}_4k.jpg`, e, true)) return;
   }
   const local = `textures/2k/${name}_${kind}.webp`;
   if (boomHas(local) && await pbrFetch(local, e, false)) return;
-  if (!map || !window.BOOM_TEX || !BOOM_TEX[name] || !BOOM_TEX[name].ph) return;
+  if (!remoteOk || !map || !window.BOOM_TEX || !BOOM_TEX[name] || !BOOM_TEX[name].ph) return;
   await pbrFetch(`https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/${name}/${name}_${map}_2k.jpg`, e, true);
 }
 function pbrUpgradeUsed() {
@@ -1671,10 +1724,10 @@ function pbrApply(m, name, o = {}) {
   m.needsUpdate = true;
   return m;
 }
-pbrApply(MAT.concrete, 'concrete_wall_008', { tint: 0xdedcd6 }); pbrApply(MAT.concreteDark, 'concrete_wall_008', { tint: 0xa29e96 });
-pbrApply(MAT.brick, 'red_brick_03', { rep: 1 }); pbrApply(MAT.plaster, 'white_stucco', { tint: 0xece8e0 });
+pbrApply(MAT.concrete, 'concrete_wall_008', { tint: 0xdedcd6, ns: 1.4 }); pbrApply(MAT.concreteDark, 'concrete_wall_008', { tint: 0xa29e96, ns: 1.4 });
+pbrApply(MAT.brick, 'red_brick_03', { rep: 1, ns: 1.5 }); pbrApply(MAT.plaster, 'white_stucco', { tint: 0xece8e0, ns: 1.35 });
 for (const m of MAT.siding) pbrApply(m, 'weathered_plank_siding', { noMap: true, ns: 1.2 });
-pbrApply(MAT.wfloor, 'wood_floor'); pbrApply(MAT.asphalt, 'asphalt_02'); pbrApply(MAT.walk, 'concrete_floor_02');
+pbrApply(MAT.wfloor, 'wood_floor'); pbrApply(MAT.asphalt, 'asphalt_02', { ns: 1.25 }); pbrApply(MAT.walk, 'concrete_floor_02');
 pbrApply(MAT.rustWall, 'corrugated_iron_02', { tint: 0xb0805c }); pbrApply(ROOF_MAT, 'grey_roof_tiles', { rep: .5 });
 pbrApply(MAT.bark, 'bark_brown_02', { rep: 1 });
 for (const m of [MAT.metal, MAT.metalDark, MAT.pipe]) pbrApply(m, 'metal_plate', { keep: true, rep: 2, ns: .6 });
@@ -1699,6 +1752,40 @@ if (window.BOOM_TEX && BOOM_TEX.brown_planks_05) {
 // one repeat per axis on every map of a material (ground planes that aren't square)
 function setRep(m, x, y = x) { for (const k of ['map', 'normalMap', 'roughnessMap', 'aoMap', 'bumpMap']) if (m[k]) m[k].repeat.set(x, y); }
 // mix photo-scanned rock onto slopes so hills read as earth rather than a tiled lawn
+// Meadow patches: real fields are never one green. Dry straw patches, darker lush hollows and worn earth, ~6-25 m across,
+// from one shared noise field (baked into a small texture) so the grass blades growing on a patch match the ground under them.
+const PATCH = { N: 256, E: 450 };
+function patchN(x, z) { return vnoise(x*.045 + 31.7, z*.045 + 11.3)*.62 + vnoise(x*.17 + 5.1, z*.17 + 71.9)*.38; }
+function patchTex() {
+  if (PATCH.tex) return PATCH.tex;
+  const N = PATCH.N, d = new Uint8Array(N*N*4);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const v = patchN((i + .5)/N*2*PATCH.E - PATCH.E, (j + .5)/N*2*PATCH.E - PATCH.E), k = (j*N + i)*4;
+    d[k] = d[k + 1] = d[k + 2] = Math.round(clamp(v, 0, 1)*255); d[k + 3] = 255;
+  }
+  const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true;
+  return (PATCH.tex = t);
+}
+function groundPatches(gm, dry) {
+  if (!gm || QUALITY === 'low' || QUALITY === 'mobile') return gm;
+  const prev = gm.onBeforeCompile, tex = patchTex();
+  gm.onBeforeCompile = (sh, r) => {
+    if (prev) prev.call(gm, sh, r);
+    sh.uniforms.tPatch = { value: tex };
+    sh.vertexShader = 'varying vec2 vPatchXZ;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvPatchXZ = (modelMatrix*vec4(transformed,1.)).xz;');
+    sh.fragmentShader = 'varying vec2 vPatchXZ; uniform sampler2D tPatch;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      {
+        float pn = texture2D(tPatch, vPatchXZ/${(2*PATCH.E).toFixed(1)} + .5).r;
+        float dryK = smoothstep(.5, .72, pn), lushK = smoothstep(.42, .22, pn), earthK = smoothstep(.74, .86, pn);
+        ${dry ? 'diffuseColor.rgb *= mix(vec3(1.), vec3(1.12, 1.04, .9), dryK) * mix(vec3(1.), vec3(.8, .76, .72), lushK);'
+              : 'diffuseColor.rgb *= mix(vec3(1.), vec3(1.22, 1.08, .66), dryK*.9) * mix(vec3(1.), vec3(.74, .88, .7), lushK*.85);\n        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb*vec3(1.05, .86, .66), earthK*.7);'}
+      }`);
+  };
+  const prevKey = gm.customProgramCacheKey;
+  gm.customProgramCacheKey = () => 'gpatch' + (dry ? 'd' : 'g') + (prevKey ? prevKey() : '');
+  gm.needsUpdate = true;
+  return gm;
+}
 function terrainBlend(gm, rockRep) {
   if (!window.BOOM_TEX || !BOOM_TEX.rock_face || !gm) return gm;
   const rock = pbrTex('rock_face', 'd', rockRep);
@@ -2654,6 +2741,7 @@ BUILD.dockyard = () => {
     else if (window.BOOM_TEX && BOOM_TEX.leafy_grass) { pbrApply(gm, 'leafy_grass', { rep: 900/3.6, tint: 0xc6c8a4 }); terrainBlend(gm, 900/5.5); }
     else if (window.BOOM_TEX && BOOM_TEX.sparse_grass) { pbrApply(gm, 'sparse_grass', { rep: 900/3.2, tint: 0xb8c090 }); }
     if (window.BOOM_TEX && HIGH && !TEX_HI) macroVary(gm);
+    groundPatches(gm, g === 'sand');
     mesh(geo, gm, 0, 0, 0, scene, false);
   }
   groundCollider = { surface: g === 'concrete' ? 'concrete' : 'dirt' };
@@ -2772,8 +2860,10 @@ if (MAPDEF.grass > 0) {
     o.position.set(x, 0, z); o.rotation.y = rand(0, 6.28);
     o.scale.set(rand(1.35, 2.15), rand(.8, 1.35), rand(1.35, 2.15)); o.updateMatrix();
     im.setMatrixAt(n, o.matrix);
+    const pn = patchN(x, z), dryK = clamp((pn - .5)/.22, 0, 1), lushK = clamp((.42 - pn)/.2, 0, 1);   // same meadow patches as the ground
     im.setColorAt(n, MAPDEF.dry ? col.setHSL(rand(.08, .14), rand(.32, .48), rand(.34, .50))
-      : (n % 6 === 0 ? col.setHSL(rand(.10, .16), rand(.35, .5), rand(.36, .48)) : col.setHSL(rand(.22, .32), rand(.38, .58), rand(.28, .42)))); n++;
+      : (n % 6 === 0 || hash(x*7.13, z*3.31) < dryK*.75 ? col.setHSL(rand(.10, .16), rand(.35, .5), rand(.38, .5))
+        : col.setHSL(rand(.22, .32) - lushK*.01, rand(.38, .58) + lushK*.08, rand(.28, .42) - lushK*.07))); n++;
   }
   for (const list of cells.values()) {
     const c = new THREE.InstancedMesh(merged, mat, list.length), ctr = V();
@@ -3711,7 +3801,7 @@ function makePointFX(tex, additive, cap) {
       }`,
   });
   const pts = new THREE.Points(geo, mat); pts.frustumCulled = false; scene.add(pts);
-  return { pts, geo, pos, col, siz, rot, cap, next: 0, live: 0,
+  return { pts, geo, pos, col, siz, rot, cap, next: 0, live: 0, act: new Int32Array(cap), nAct: 0, slot: new Int32Array(cap).fill(-1),
     vel: new Float32Array(cap*3), life: new Float32Array(cap), max: new Float32Array(cap), size0: new Float32Array(cap), grow: new Float32Array(cap),
     grav: new Float32Array(cap), op: new Float32Array(cap), drag: new Float32Array(cap), rgb: new Float32Array(cap*3) };
 }
@@ -3723,6 +3813,7 @@ const parts = { length: 0 };
 function particle(tex, pos, vel, life, size, grow, color, additive = false, gravity = 0, opacity = 1, drag = 0) {
   const st = additive ? FX.glow : tex === TX.smoke ? FX.smoke : FX.chips, i = st.next;
   st.next = (i + 1) % st.cap;
+  if (st.slot[i] < 0) { st.slot[i] = st.nAct; st.act[st.nAct++] = i; }   // live-slot list: updates touch only particles in flight
   st.pos[i*3] = pos.x; st.pos[i*3 + 1] = pos.y; st.pos[i*3 + 2] = pos.z;
   st.vel[i*3] = vel.x; st.vel[i*3 + 1] = vel.y; st.vel[i*3 + 2] = vel.z;
   st.life[i] = st.max[i] = life; st.size0[i] = size; st.grow[i] = grow; st.grav[i] = gravity; st.op[i] = opacity; st.drag[i] = drag;
@@ -3734,15 +3825,21 @@ function updateParts(dt) {
   const scale = renderer.getDrawingBufferSize(_dbs).y / (2*Math.tan(camera.fov*Math.PI/360));
   let total = 0;
   for (const key in FX) {
-    const st = FX[key], P = st.pos, Vv = st.vel, C = st.col;
+    const st = FX[key], P = st.pos, Vv = st.vel, C = st.col, act = st.act, slot = st.slot;
     st.pts.material.uniforms.scale.value = scale; st.pts.material.uniforms.maxPx.value = _dbs.y*.22;
-    if (!st.dirty && st.live === 0) continue;
-    let live = 0;
-    for (let i = 0; i < st.cap; i++) {
-      if (st.life[i] <= 0) { if (st.siz[i] !== 0) st.siz[i] = 0; continue; }
+    if (!st.dirty && st.nAct === 0) { st.live = 0; continue; }
+    // walk only the live-slot list (not the whole ring), dropping finished particles by swap-remove
+    let lo = st.cap, hi = -1;
+    for (let n = 0; n < st.nAct;) {
+      const i = act[n];
       st.life[i] -= dt;
-      if (st.life[i] <= 0) { st.siz[i] = 0; continue; }
-      live++;
+      if (st.life[i] <= 0) {
+        st.siz[i] = 0; if (i < lo) lo = i; if (i > hi) hi = i;
+        const last = act[--st.nAct]; act[n] = last; slot[last] = n; slot[i] = -1;
+        continue;
+      }
+      n++;
+      if (i < lo) lo = i; if (i > hi) hi = i;
       const k = 1 - st.life[i]/st.max[i], j = i*3;
       Vv[j + 1] -= st.grav[i]*dt;
       if (st.drag[i]) { const f = Math.max(0, 1 - st.drag[i]*dt); Vv[j] *= f; Vv[j + 1] *= f; Vv[j + 2] *= f; }
@@ -3751,10 +3848,17 @@ function updateParts(dt) {
       st.siz[i] = st.size0[i]*(1 + st.grow[i]*k);
       C[i*4] = st.rgb[j]; C[i*4 + 1] = st.rgb[j + 1]; C[i*4 + 2] = st.rgb[j + 2]; C[i*4 + 3] = st.op[i]*(1 - k*k);
     }
+    // upload only the span of slots that changed this frame
     const a = st.geo.attributes;
-    a.position.needsUpdate = a.pcolor.needsUpdate = a.psize.needsUpdate = true;
-    if (st.dirty) a.prot.needsUpdate = true;
-    st.live = live; st.dirty = false; total += live;
+    if (hi >= lo) {
+      const cnt = hi - lo + 1;
+      a.position.updateRange.offset = lo*3; a.position.updateRange.count = cnt*3;
+      a.pcolor.updateRange.offset = lo*4; a.pcolor.updateRange.count = cnt*4;
+      a.psize.updateRange.offset = lo; a.psize.updateRange.count = cnt;
+      a.position.needsUpdate = a.pcolor.needsUpdate = a.psize.needsUpdate = true;
+    }
+    if (st.dirty) { a.prot.updateRange.count = -1; a.prot.needsUpdate = true; }
+    st.live = st.nAct; st.dirty = false; total += st.nAct;
   }
   parts.length = total;
 }
@@ -3871,11 +3975,15 @@ function updateTracers(dt) {
   }
   tracerIM.count = n; if (n) tracerIM.instanceMatrix.needsUpdate = true;
 }
-const shells = [];
+// spent brass: a fixed pool of SHELL_MAX slots reused in a ring (no per-shot objects, no array shifts or splices)
+const SHELL_MAX = 32;
+const shells = Array.from({ length: SHELL_MAX }, () => ({ type: 0, p: V(), v: V(), rot: V(), spin: V(), life: 0, bounced: false }));
+let shellNext = 0, shellLive = 0;
+const _shellCs = [0, 0, 0, 0];
 const shellGeo = [new THREE.CylinderGeometry(.005, .005, .02, 8), new THREE.CylinderGeometry(.006, .006, .035, 8), new THREE.CylinderGeometry(.01, .01, .05, 10), new THREE.CylinderGeometry(.008, .008, .07, 10)];
 const brassMat = new THREE.MeshStandardMaterial({ color: lin(0xd9a441), metalness: 1, roughness: .3 });
 const shellMat = [brassMat, brassMat, new THREE.MeshStandardMaterial({ color: lin(0xb02a20), roughness: .5 }), brassMat];
-const SHELL_MAX = 32, shellIM = shellGeo.map((g, i) => { const im = new THREE.InstancedMesh(g, shellMat[i], SHELL_MAX); im.count = 0; im.frustumCulled = false; scene.add(im); return im; });
+const shellIM = shellGeo.map((g, i) => { const im = new THREE.InstancedMesh(g, shellMat[i], SHELL_MAX); im.count = 0; im.frustumCulled = false; scene.add(im); return im; });
 // where the brass leaves each gun (gun-local ejection port)
 const PORT = { pistol: [.017, .03, -.03], smg: [.026, .02, -.03], ar: [.027, 0, -.02], lmg: [.037, .02, -.03], shotgun: [.025, .012, -.02], sniper: [.03, .015, .06], dmr: [.027, 0, -.02] };
 const _sp = V(), _sx = V(), _sy = V(), _sz = V(), _sq = new THREE.Quaternion(), _se = new THREE.Euler(), _ss = V(1, 1, 1);
@@ -3885,27 +3993,31 @@ function ejectShell(w) {
   gun.updateWorldMatrix(true, false); camera.updateMatrixWorld();
   _sp.set(port[0], port[1], port[2]); gun.localToWorld(_sp); camera.localToWorld(_sp);
   camera.matrixWorld.extractBasis(_sx, _sy, _sz);
-  const v = V().addScaledVector(_sx, rand(1.8, 2.8)).addScaledVector(_sy, rand(1.2, 2.2)).addScaledVector(_sz, rand(-.4, .2));
-  shells.push({ type: w, p: _sp.clone(), v, rot: V(rand(0, 6), rand(0, 6), rand(0, 6)), spin: V(rand(-22, 22), rand(-22, 22), rand(-22, 22)), life: 3, bounced: false });
-  if (shells.length > SHELL_MAX) shells.shift();
+  const s = shells[shellNext]; shellNext = (shellNext + 1) % SHELL_MAX;
+  if (s.life <= 0) shellLive++;
+  s.type = w; s.p.copy(_sp); s.v.set(0, 0, 0).addScaledVector(_sx, rand(1.8, 2.8)).addScaledVector(_sy, rand(1.2, 2.2)).addScaledVector(_sz, rand(-.4, .2));
+  s.rot.set(rand(0, 6), rand(0, 6), rand(0, 6)); s.spin.set(rand(-22, 22), rand(-22, 22), rand(-22, 22)); s.life = 3; s.bounced = false;
 }
 function updateShells(dt) {
-  const counts = [0, 0, 0, 0];
-  for (let i = shells.length - 1; i >= 0; i--) {
-    const s = shells[i]; s.life -= dt;
-    if (s.life <= 0) { shells.splice(i, 1); continue; }
+  if (!shellLive) { for (const im of shellIM) if (im.count) im.count = 0; return; }
+  let c0 = 0, c1 = 0, c2 = 0, c3 = 0, live = 0;
+  for (let i = 0; i < SHELL_MAX; i++) {
+    const s = shells[i]; if (s.life <= 0) continue;
+    s.life -= dt; if (s.life <= 0) continue;
+    live++;
     s.v.y -= 9.8*dt; s.p.addScaledVector(s.v, dt); s.rot.addScaledVector(s.spin, dt);
     const gy = groundAt(s.p) + .01;
     if (s.p.y < gy) {
       s.p.y = gy; s.v.y *= -.35; s.v.x *= .5; s.v.z *= .5; s.spin.multiplyScalar(.5);
       if (!s.bounced) { s.bounced = true; tone(rand(3800, 5200), .06, .03, 'sine'); }
     }
-  }
-  for (const s of shells) {
     _sq.setFromEuler(_se.set(s.rot.x, s.rot.y, s.rot.z));
-    shellIM[s.type].setMatrixAt(counts[s.type]++, _tm.compose(s.p, _sq, _ss));
+    const k = s.type === 0 ? c0++ : s.type === 1 ? c1++ : s.type === 2 ? c2++ : c3++;
+    shellIM[s.type].setMatrixAt(k, _tm.compose(s.p, _sq, _ss));
   }
-  shellIM.forEach((im, i) => { im.count = counts[i]; if (counts[i]) im.instanceMatrix.needsUpdate = true; });
+  shellLive = live;
+  _shellCs[0] = c0; _shellCs[1] = c1; _shellCs[2] = c2; _shellCs[3] = c3;
+  for (let i = 0; i < 4; i++) { const im = shellIM[i]; im.count = _shellCs[i]; if (_shellCs[i]) im.instanceMatrix.needsUpdate = true; }
 }
 
 // =====================================================================
@@ -8406,8 +8518,10 @@ function separate() {
   for (let i = 0; i < fighters.length; i++) for (let j = i + 1; j < fighters.length; j++) {
     const a = fighters[i], b = fighters[j];
     if (!a.alive || !b.alive || a.mantle || b.mantle || Math.abs(a.pos.y - b.pos.y) > 1.5) continue;
-    const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z, d = Math.hypot(dx, dz);
-    if (d > 0 && d < R*2) { const p = (R*2 - d)/2; a.pos.x -= dx/d*p; a.pos.z -= dz/d*p; b.pos.x += dx/d*p; b.pos.z += dz/d*p; }
+    const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z, d2 = dx*dx + dz*dz;
+    if (d2 >= 4*R*R) continue;   // most pairs are far apart: no square root for them
+    const d = Math.sqrt(d2);
+    if (d > 0) { const p = (R*2 - d)/2; a.pos.x -= dx/d*p; a.pos.z -= dz/d*p; b.pos.x += dx/d*p; b.pos.z += dz/d*p; }
   }
 }
 const _vp = V(), _ld = V();
@@ -9853,6 +9967,11 @@ function applyPreset(i) {
   if (raysPass) { raysPass.rays = P.post && P.rays > 0; raysPass.blur.uniforms.rayCount.value = Math.max(8, Math.round(48 * (P.rays || 0))); raysPass.sunVis = 0; }
   if (bloomPass) { bloomPass.enabled = P.post && P.bloom; finalPass.uniforms.bloomK.value = bloomPass.enabled ? 1 : 0; }
   if (aoPass) aoPass.on = !!(P.post && P.ao) && S.ao !== false;
+  if (hazePass) hazePass.on = !!P.post;
+  // with the post chain on, the height-aware haze pass carries the distance look, so the flat scene fog is thinned and
+  // the middle distance stays clear and contrasty; without it the classic fog does the whole job
+  scene.fog.density = MAPDEF.fog[1]*(QUALITY === 'mobile' ? 1 : P.post ? .45 : 1.12);
+  if (typeof BR !== 'undefined' && BR && BR.baseFog !== undefined) BR.baseFog = scene.fog.density;
   if (finalPass) finalPass.uniforms.sharp.value = P.pr >= 1.4 ? 0 : EXTREME ? .2 : .15;
   if (sun.shadow.mapSize.x !== P.shadow) { sun.shadow.mapSize.set(P.shadow, P.shadow); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
   FX_LEVEL = P.post ? 2 : P.name === 'Fastest' || P.name === 'Mobile' ? 0 : 1;
@@ -10022,6 +10141,7 @@ function updatePost(dt) {
   const bl = Math.hypot(bx, by); if (bl > .02) { bx *= .02/bl; by *= .02/bl; }
   if (bl < .004) bx = by = 0;
   finalPass.uniforms.blurVec.value.set(bx, by); raysPass.blurOn = bl >= .004;
+  if (hazePass && hazePass.on) { finalPass.uniforms.hazeCol.value.copy(scene.fog.color).multiplyScalar(HAZE.L); finalPass.uniforms.sunHaze.value.copy(sun.color).multiplyScalar(sun.intensity*HAZE.sun); }
   lastYaw = yaw; lastPitch = pitch;
 }
 function warmup() {
