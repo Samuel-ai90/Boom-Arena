@@ -1068,7 +1068,8 @@ scene.add(hemiLight);
 const sun = new THREE.DirectionalLight(lin(MAPDEF.sunCol[0]), MAPDEF.sunCol[1]*1.17);   // 1.4: hard midday key, darker fill -> real sun/shade contrast
 sun.position.copy(SUN_DIR).multiplyScalar(110);
 sun.castShadow = true;
-sun.shadow.camera.layers.enable(1);   // layer 1: shadow-only casters (full-detail shrubs whose on-screen copy is LOD'd)
+// shadow-only casters (full-detail shrubs whose on-screen copy is LOD'd): hidden except while the shadow map is drawn
+const SHADOW_ONLY = [];
 const SHADOW_SIZE = EXTREME || HIGH ? 4096 : 1024, SHADOW_EXT = EXTREME ? 45 : 38;
 sun.shadow.mapSize.set(SHADOW_SIZE, SHADOW_SIZE);
 Object.assign(sun.shadow.camera, { left:-SHADOW_EXT, right:SHADOW_EXT, top:SHADOW_EXT, bottom:-SHADOW_EXT, near:1, far:260 });
@@ -1139,6 +1140,12 @@ function shadowBlit(src, dst) {
     // nothing moving is casting and the same static casters are drawn as last pass: the map is already right
     if (shadowUnchanged()) { this.needsUpdate = false; return; }
     SHC.inPass = true; origRender.call(this, lights, scn, cam); SHC.inPass = false;
+  };
+  const smRender = sm.render;
+  sm.render = function (lights, scn, cam) {
+    if (!SHADOW_ONLY.length || scn !== scene) return smRender.call(this, lights, scn, cam);
+    for (const o of SHADOW_ONLY) o.visible = true;
+    try { return smRender.call(this, lights, scn, cam); } finally { for (const o of SHADOW_ONLY) o.visible = false; }
   };
   // the shadow pass starts by clearing the map: instead, start from the cached static shadows
   renderer.clear = function (c, d, st) {
@@ -2990,7 +2997,7 @@ function plantGlb(file, count, scRange, extra = {}) {
             const sph = box.getBoundingSphere(new THREE.Sphere()); sph.radius += gr * scRange[1] + .5;
             im.geometry = geo; im.userData.cullSphere = sph;
             im.castShadow = !extra.noShadow; im.receiveShadow = true; im.frustumCulled = false;
-            if (lodSet) { im.layers.set(1); im.receiveShadow = false; }   // 1.4: shadow-only full-detail copy (cached static shadow); the view draws the LOD set
+            if (lodSet) { im.visible = false; im.receiveShadow = false; SHADOW_ONLY.push(im); if (SHC.statics) { SHC.statics.push(im); im.castShadow = false; SHC.ready = false; renderer.shadowMap.needsUpdate = true; } }   // 1.4: shadow-only full-detail copy (cached static shadow); the view draws the LOD set
             scene.add(im); if (extra.noShadow) plantCells.push(im);   // shadow casters stay always-visible so off-screen shadows don't drop out
             if (first) { grassClumpCells.push(im); im.userData.max = list.length; }
           }
