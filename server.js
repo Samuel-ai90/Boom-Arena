@@ -34,7 +34,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 // operator models (soldier bodies) live in operators/: a list (operators.json) and one .glb per operator
 // fonts/ holds the bundled UI font (works offline)
 const publicFile = url => PUBLIC[url] || (/^\/(operators|props)\/[A-Za-z0-9_-]+\.(glb|json)$/.test(url) || /^\/textures\/(1k\/[a-z0-9_]+\.webp|2k\/[a-z0-9_]+\.(webp|jpg)|hdri\/[a-z0-9_]+\.(jpg|json))$/.test(url)
-  || /^\/lobby\/[a-z0-9_-]+\.(jpg|webp)$/.test(url) || /^\/fonts\/[a-z0-9_-]+\.woff2$/.test(url) || /^\/sounds\/(guns|fx)\/[a-z0-9_-]+\.m4a$/.test(url) || /^\/weapons\/[a-z0-9_-]+\.glb$/.test(url) ? url.slice(1) : null);
+  || /^\/lobby\/[a-z0-9_-]+\.(jpg|webp)$/.test(url) || /^\/fonts\/[a-z0-9_-]+\.woff2$/.test(url) || /^\/sounds\/(guns|fx)\/[a-z0-9_-]+\.m4a$/.test(url) || /^\/weapons\/[a-z0-9_-]+\.glb$/.test(url) || /^\/weapons\/hd\/[a-z0-9_-]+\.jpg$/.test(url) ? url.slice(1) : null);
 const fileCache = new Map();
 function optionalFiles() {
   const out = [];
@@ -42,6 +42,7 @@ function optionalFiles() {
     try { for (const f of fs.readdirSync(path.join(ROOT, dir))) if (/\.(glb|json)$/.test(f) && publicFile(`/${dir}/${f}`)) out.push(`${dir}/${f}`); } catch (e) {}
   }
   try { for (const f of fs.readdirSync(path.join(ROOT, 'textures/2k'))) if (/\.webp$/.test(f)) out.push('textures/2k/' + f); } catch (e) {}
+  try { for (const f of fs.readdirSync(path.join(ROOT, 'weapons/hd'))) if (/\.jpg$/.test(f) && publicFile('/weapons/hd/' + f)) out.push('weapons/hd/' + f); } catch (e) {}
   try { for (const f of fs.readdirSync(path.join(ROOT, 'textures/hdri'))) if (/\.(jpg|json)$/.test(f)) out.push('textures/hdri/' + f); } catch (e) {}
   return out;
 }

@@ -4974,6 +4974,39 @@ function rebuildViewmodel(i) {
   vmRoot.remove(old);
   guns[i] = buildGun(WEAPONS[i].model, true, brCamoOverride(i) || skinSel[WEAPONS[i].id], getAtt(WEAPONS[i])); guns[i].visible = vis; vmRoot.add(guns[i]);
 }
+// Full-resolution textures for the gun in your hands (weapons/hd/: the authors' 4096 px colour and normal maps, 2048 px
+// metal/roughness, vs 2048/1024 in the GLBs). Swapped into the model's own texture objects, so every copy of that gun
+// (yours, the lobby's, the light third-person ones) picks them up; only the two most recent guns you held keep them
+// (a 4K set is ~170 MB of GPU memory). Decoded off the main thread; a switch to a gun not yet held costs one upload.
+const GUN_HD = { lru: [], sets: {}, tick: 0, off: QUALITY === 'low' || QUALITY === 'mobile' };
+function gunHdFor(file) {
+  if (GUN_HD.sets[file]) return GUN_HD.sets[file];
+  const sc = REAL_GUN_SCENE[file]; if (!sc) return null;
+  const base = file.replace(/^weapons\//, '').replace(/\.glb$/, ''), set = GUN_HD.sets[file] = { slots: [], on: false, loading: false }, seen = new Set();
+  sc.traverse(o => { if (!o.isMesh || !o.material || seen.has(o.material)) return; const m = o.material; seen.add(m);
+    const k = base + '_' + (m.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '_');
+    for (const [prop, tag] of [['map', 'b'], ['normalMap', 'n'], ['roughnessMap', 'r']]) { const t = m[prop], url = `weapons/hd/${k}_${tag}.jpg`;
+      if (t && t.image && Array.isArray(window.BOOM_HAS) && BOOM_HAS.includes(url) && !set.slots.some(q => q.tex === t)) set.slots.push({ tex: t, url, lo: t.image, hi: null }); } });
+  return set;
+}
+async function gunHdOn(file, set) {
+  if (set.on || set.loading || !set.slots.length) return; set.loading = true;
+  try {
+    await Promise.all(set.slots.map(async q => { if (!q.hi) { const r = await fetch(q.url); if (!r.ok) throw new Error(q.url); q.hi = await createImageBitmap(await r.blob()); } }));
+    if (GUN_HD.lru.includes(file)) { for (const q of set.slots) { q.tex.image = q.hi; q.tex.needsUpdate = true; } set.on = true; }
+    else for (const q of set.slots) { if (q.hi && q.hi.close) q.hi.close(); q.hi = null; }
+  } catch (e) { set.slots.length = 0; }
+  set.loading = false;
+}
+function gunHdOff(set) { for (const q of set.slots) { if (set.on) { q.tex.image = q.lo; q.tex.needsUpdate = true; } if (q.hi && q.hi.close) q.hi.close(); q.hi = null; } set.on = false; }
+function gunHdTick() {
+  if (GUN_HD.off || ++GUN_HD.tick % 15) return;
+  let want = null; for (let i = 0; i < guns.length; i++) if (guns[i].visible) { const d = realGunDef(WEAPONS[i].model); if (d) want = d.file; }
+  if (!want || GUN_HD.lru[0] === want) return;
+  GUN_HD.lru = [want, ...GUN_HD.lru.filter(f => f !== want)];
+  while (GUN_HD.lru.length > 2) { const f = GUN_HD.lru.pop(); if (GUN_HD.sets[f]) gunHdOff(GUN_HD.sets[f]); }
+  const set = gunHdFor(want); if (set) gunHdOn(want, set);
+}
 
 // =====================================================================
 // Frag grenades: cook, throw, bounce, blast
@@ -10055,7 +10088,7 @@ function perfHud(dt) {
 }
 addEventListener('keydown', e => { if (e.code === 'F3') { e.preventDefault(); S.perfOverlay = !S.perfOverlay; saveSettings(); } });
 function renderFrame(dt) {
-  fxUpdate(dt); perfHud(dt);
+  fxUpdate(dt); perfHud(dt); gunHdTick();
   renderer.info.autoReset = false; perfCalls = renderer.info.render.calls; perfTris = renderer.info.render.triangles; renderer.info.reset();   // totals for the whole previous frame (all passes)
   grassCam.value.copy(camera.position);
   if (grassCells.length) {   // skip grass cells that are off-screen or past the fade-out distance
