@@ -1,5 +1,14 @@
 # Boom Arena release notes
 
+## 1.5 — sharper models
+
+- **Your gun:** the gun in your hands now uses the original artists' full-resolution textures (4096 px colour and surface detail, was 2048), so engraving, wear, screws and grip texture stay crisp up close and when you aim down sights. M16, M9, G18, MP5, 870, M24 and Python; the M249 and Mk 14 had nothing sharper to use. Only the two guns you last held keep the big textures in memory.
+- **Soldiers up close:** the close-range soldier (and the lobby squad) uses the source model's full 4096 px colour and surface-detail maps, so faces, gloves, boots, pouches and seams are sharper. The thin dark lines that could show along texture seams are gone.
+- **Shipping containers are solid:** the closed end and the corrugated roof of every container faced inward, so from outside you could see through the end, and from a roof or the tower you could see into the box. Both now face out: closed doors end, ribbed steel roof.
+- **Rocks:** the faceted grey placeholder rocks outside the walls are replaced with photo-scanned boulders (Poly Haven, CC0).
+
+Frame rate unchanged from 1.4 (the extra detail is only on things that are close, and the new rocks are culled and in the cached shadow map). No new maps or modes.
+
 ## 1.4 — big frame-rate jump + harder sunlight
 
 **Faster (what you'll feel)**
