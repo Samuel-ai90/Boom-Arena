@@ -59,6 +59,8 @@ else {
   let win = null;
   app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
   ipcMain.on('boom-quit', () => app.quit());
+  // the refresh rate of the screen the window is on (the page's own rAF probe can be fooled while it's still loading)
+  ipcMain.on('boom-hz', e => { try { e.returnValue = require('electron').screen.getDisplayMatching(win.getBounds()).displayFrequency || 0; } catch (err) { e.returnValue = 0; } });
   ipcMain.on('boom-fullscreen', (e, on) => { if (win) win.setFullScreen(on == null ? !win.isFullScreen() : !!on); });
   app.whenReady().then(async () => {
     process.env.PORT = process.env.BOOM_PORT_FORCE || ((await freePort(PREF_PORT)) ? String(PREF_PORT) : '0');
@@ -116,7 +118,9 @@ else {
         await js(`(document.getElementById('lbPlay') || document.getElementById('play')).click(); 1`);
         await wait(+(process.env.BOOM_PERFLOG_WARM || 6000));
         const res = await js(require('fs').readFileSync(path.join(__dirname, 'perflog.js'), 'utf8') + `;perflogRun(${+(process.env.BOOM_PERFLOG_SECS || 30)}, ${process.env.BOOM_PERFLOG_TURN === '0' ? 0 : 1}, ${process.env.BOOM_PERFLOG_PRESET !== undefined ? +process.env.BOOM_PERFLOG_PRESET : -1}, ${+(process.env.BOOM_PERFLOG_K || 0)}, ${JSON.stringify(process.env.BOOM_PERFLOG_EXPR || '')})`);
-        fs.writeFileSync(PERFLOG, typeof res === 'string' ? res : JSON.stringify(res, null, 1)); app.quit();
+        fs.writeFileSync(PERFLOG, typeof res === 'string' ? res : JSON.stringify(res, null, 1));
+        if (process.env.BOOM_PERFLOG_SHOT) { const img = await win.webContents.capturePage(); fs.writeFileSync(process.env.BOOM_PERFLOG_SHOT, img.toJPEG(85)); }
+        app.quit();
       });
     }
     let imported = false;

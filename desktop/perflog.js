@@ -6,6 +6,7 @@ function perflogRun(secs, turn, force, k, expr) {
   let exprOut = null; if (expr) try { exprOut = String((0, eval)(expr)); } catch (e) { exprOut = 'error: ' + e.message; }
   return new Promise(done => {
     const gl = renderer.getContext(), tq = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+    const fences = [], lag = []; let frameT0 = 0;
     const iv = [], cpu = [], gpu = [], sync = [], calls = [], tris = [], pend = [];
     let longTasks = 0, longMs = 0, last = 0, phase = 'run';
     try { new PerformanceObserver(l => { for (const e of l.getEntries()) { longTasks++; longMs += e.duration; } }).observe({ entryTypes: ['longtask'] }); } catch (e) {}
@@ -16,11 +17,14 @@ function perflogRun(secs, turn, force, k, expr) {
       let q = null; if (tq && phase === 'run' && pend.length < 6) { q = gl.createQuery(); gl.beginQuery(tq.TIME_ELAPSED_EXT, q); }
       rf.apply(this, arguments);
       if (q) { gl.endQuery(tq.TIME_ELAPSED_EXT); pend.push(q); }
+      // GPU lag: from the start of this frame (when the mouse movement was read) to the GPU finishing it
+      for (let i = fences.length - 1; i >= 0; i--) { const f = fences[i]; if (gl.getSyncParameter(f.s, gl.SYNC_STATUS) === gl.SIGNALED) { if (phase === 'run') lag.push(t - f.t0); gl.deleteSync(f.s); fences.splice(i, 1); } }
+      if (fences.length < 8) fences.push({ s: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), t0: frameT0 || t });
       for (let i = pend.length - 1; i >= 0; i--) { const p = pend[i]; if (gl.getQueryParameter(p, gl.QUERY_RESULT_AVAILABLE)) { if (!gl.getParameter(tq.GPU_DISJOINT_EXT)) gpu.push(gl.getQueryParameter(p, gl.QUERY_RESULT)/1e6); gl.deleteQuery(p); pend.splice(i, 1); } }
       if (phase === 'sync') { const a = performance.now(); gl.finish(); sync.push(performance.now() - t); }
       calls.push(perfCalls); tris.push(perfTris);
     };
-    window.frame = function (t, u) { const a = performance.now(); of.apply(this, arguments); if (phase === 'run') cpu.push(performance.now() - a); };
+    window.frame = function (t, u) { const a = performance.now(); frameT0 = a; of.apply(this, arguments); if (phase === 'run') cpu.push(performance.now() - a); };
     const pct = (a, p) => { if (!a.length) return null; const s = a.slice().sort((x, y) => x - y); return +s[Math.min(s.length - 1, Math.floor(s.length*p))].toFixed(2); };
     const avg = a => a.length ? +(a.reduce((x, y) => x + y, 0)/a.length).toFixed(2) : null;
     setTimeout(() => {
@@ -37,7 +41,7 @@ function perflogRun(secs, turn, force, k, expr) {
           over20ms: runIv.filter(x => x > 20).length, frames: runIv.length,
           cpuMs: { p50: pct(cpu, .5), p90: pct(cpu, .9), p99: pct(cpu, .99) },
           gpuMs: tq ? { p50: pct(gpu, .5), p90: pct(gpu, .9), n: gpu.length } : 'no timer query',
-          syncFrameMs: { p50: pct(sync, .5), p90: pct(sync, .9), n: sync.length },
+          gpuLagMs: { p50: pct(lag, .5), p90: pct(lag, .9), n: lag.length }, syncFrameMs: { p50: pct(sync, .5), p90: pct(sync, .9), n: sync.length },
           draws: avg(runCalls), tris: avg(runTris), longTasks, longMs: Math.round(longMs),
           heapMB: performance.memory ? Math.round(performance.memory.usedJSHeapSize/1048576) : null,
           texMem: renderer.info.memory,
