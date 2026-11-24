@@ -10164,7 +10164,8 @@ async function benchmark() {
       for (let k = 0; k < 3; k++) { renderFrame(1/60); sync(); }
       await raf(); await raf();
       const t = []; let last = await raf();
-      for (let k = 0; k < 20; k++) { renderFrame(1/60); const n = await raf(); t.push(n - last); last = n; }
+      const tEnd = last + 600;   // 20 frames, or 0.6 s on a slow machine (at least 4), so tuning never drags on
+      for (let k = 0; k < 20 && (k < 4 || last < tEnd); k++) { renderFrame(1/60); const n = await raf(); t.push(n - last); last = n; if (stalled) break; }
       worst = Math.max(worst, t.reduce((a, b) => a + b, 0)/t.length);   // the average interval: steady frames, not just most of them
     }
     return worst;
