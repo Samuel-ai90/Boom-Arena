@@ -1,5 +1,14 @@
 # Boom Arena release notes
 
+## 1.6 — frame rate, input lag, brighter
+
+- **Auto graphics fixed on Macs:** the start-up benchmark timed each preset with a GPU readback after every frame. On Apple's Metal driver that readback costs about 10 ms by itself, so every preset looked twice as slow and Auto always fell to Fastest (no glow, no haze, small shadows: why the model and lighting upgrades were hard to see). It now shows each preset for real, paced by the screen, and keeps the best one that holds your refresh rate. On a 14" M1 Pro at 1920×1080 / 120 Hz the "Sharp" preset (full resolution, 4096 shadows) holds 120 FPS (99% of frames under 9.5 ms).
+- **Less input lag:** the full post-processing chain (Extreme / Cinematic) runs at ~85 FPS on that Mac with the GPU flat out and several frames queued behind it, so the screen trailed the mouse. Auto no longer picks a preset that can't keep up, and if you had set Extreme by hand it goes back to Auto once (you can still choose Extreme). The refresh rate now comes from macOS instead of a timing guess (which sometimes read 60 on a 120 Hz screen), and the gun pass skips a costly depth copy.
+- **Brighter:** exposure up (post .88 → 1.08, direct 0.86 → 1.05), sky fill back up (0.12 → 0.34), sun a touch lower so lit walls don't clip. Shade, grass and the fronts of crates read clearly; no extra glare or blur.
+- **Perf log (for testing):** `BOOM_PERFLOG=<file.json>` plays a bot match on its own and writes FPS, frame-time percentiles, CPU/GPU time, draws/triangles and the benchmark results.
+
+No new maps or modes.
+
 ## 1.5 — sharper models
 
 - **Your gun:** the gun in your hands now uses the original artists' full-resolution textures (4096 px colour and surface detail, was 2048), so engraving, wear, screws and grip texture stay crisp up close and when you aim down sights. M16, M9, G18, MP5, 870, M24 and Python; the M249 and Mk 14 had nothing sharper to use. Only the two guns you last held keep the big textures in memory.
