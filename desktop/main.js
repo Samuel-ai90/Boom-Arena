@@ -115,7 +115,7 @@ else {
         const t0 = Date.now(); while (Date.now() - t0 < 240000 && (await js(`!!(document.getElementById('play') && !document.getElementById('play').disabled)`)) !== true) await wait(1000);
         await js(`(document.getElementById('lbPlay') || document.getElementById('play')).click(); 1`);
         await wait(+(process.env.BOOM_PERFLOG_WARM || 6000));
-        const res = await js(require('fs').readFileSync(path.join(__dirname, 'perflog.js'), 'utf8') + `;perflogRun(${+(process.env.BOOM_PERFLOG_SECS || 30)}, ${process.env.BOOM_PERFLOG_TURN === '0' ? 0 : 1}, ${process.env.BOOM_PERFLOG_PRESET !== undefined ? +process.env.BOOM_PERFLOG_PRESET : -1}, ${+(process.env.BOOM_PERFLOG_K || 0)})`);
+        const res = await js(require('fs').readFileSync(path.join(__dirname, 'perflog.js'), 'utf8') + `;perflogRun(${+(process.env.BOOM_PERFLOG_SECS || 30)}, ${process.env.BOOM_PERFLOG_TURN === '0' ? 0 : 1}, ${process.env.BOOM_PERFLOG_PRESET !== undefined ? +process.env.BOOM_PERFLOG_PRESET : -1}, ${+(process.env.BOOM_PERFLOG_K || 0)}, ${JSON.stringify(process.env.BOOM_PERFLOG_EXPR || '')})`);
         fs.writeFileSync(PERFLOG, typeof res === 'string' ? res : JSON.stringify(res, null, 1)); app.quit();
       });
     }
