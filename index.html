@@ -666,7 +666,13 @@ function terrainH(x, z) {
 // =====================================================================
 // Renderer, scenes, post-processing
 // =====================================================================
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+// a low-latency ("desynchronized") canvas where the platform supports it: frames go to the screen without waiting a
+// compositor pass (Windows / ChromeOS; ignored elsewhere). Same attributes three.js would ask for otherwise.
+const renderer = (() => {
+  const cv = document.createElement('canvas'), attrs = { alpha: false, depth: true, stencil: true, antialias: true, premultipliedAlpha: true, preserveDrawingBuffer: false, powerPreference: 'high-performance', desynchronized: true };
+  let ctx = null; try { ctx = cv.getContext('webgl2', attrs) || cv.getContext('webgl', attrs); } catch (e) {}
+  return ctx ? new THREE.WebGLRenderer({ canvas: cv, context: ctx, antialias: true, powerPreference: 'high-performance' }) : new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+})();
 // Apple Silicon / Retina: full 2x fills ~6M pixels per frame on a 14" MacBook Pro for detail you can't see at that
 // density with MSAA on, so Auto caps it at 1.5x (44% fewer pixels). Settings > Display > Render resolution overrides.
 const IS_APPLE_GPU = (() => { try { const g = renderer.getContext(), e = g.getExtension('WEBGL_debug_renderer_info'); return /Apple|M[1-9]/.test(e ? String(g.getParameter(e.UNMASKED_RENDERER_WEBGL)) : '') || /Mac/.test(navigator.platform); } catch (e) { return false; } })();
