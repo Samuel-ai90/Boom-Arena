@@ -1,6 +1,8 @@
 // Injected by the perf-log mode (desktop/main.js, BOOM_PERFLOG): measures a live match for `secs` seconds while the
 // view turns slowly (turn = 1), then a few seconds with a GPU sync after every frame. Returns a JSON string.
-function perflogRun(secs, turn) {
+// force >= 0 pins that preset (and k > 0 a render-scale factor) with automatic quality switched off.
+function perflogRun(secs, turn, force, k) {
+  if (force >= 0) { window.trackPerf = () => {}; applyPreset(force); if (k > 0 && typeof DRS !== 'undefined') { DRS.k = k; pixelRatio = drsPr(PRESETS[preset].pr); applyPixelRatio(); } }
   return new Promise(done => {
     const gl = renderer.getContext(), tq = gl.getExtension('EXT_disjoint_timer_query_webgl2');
     const iv = [], cpu = [], gpu = [], sync = [], calls = [], tris = [], pend = [];
@@ -29,7 +31,7 @@ function perflogRun(secs, turn) {
         done(JSON.stringify({
           gpuName: GPU_NAME, screen: [screen.width, screen.height, devicePixelRatio], buf: [renderer.domElement.width, renderer.domElement.height],
           preset: P.name, presetPr: P.pr, pixelRatio, drsK: typeof DRS !== 'undefined' ? +DRS.k.toFixed(3) : null, targetFps, frameCap, fpsLimit: S.fpsLimit, quality: QUALITY, post: !!P.post, shadow: P.shadow,
-          running, net: !!NET.on, map: MAP_ID, secs,
+          running, net: !!NET.on, bench: benchResults, presets: PRESETS.map(p => p.name + '@' + p.pr), map: MAP_ID, secs,
           fps: +(1000/avg(runIv)).toFixed(1), frameMs: { p50: pct(runIv, .5), p90: pct(runIv, .9), p99: pct(runIv, .99), max: pct(runIv, 1) },
           over20ms: runIv.filter(x => x > 20).length, frames: runIv.length,
           cpuMs: { p50: pct(cpu, .5), p90: pct(cpu, .9), p99: pct(cpu, .99) },
