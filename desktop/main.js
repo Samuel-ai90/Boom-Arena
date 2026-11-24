@@ -50,6 +50,10 @@ function appMenu() {
 
 // self-test runs use their own data folder, so they never touch the player's save or clash with an open game
 if (process.env.BOOM_SELFTEST) app.setPath('userData', path.join(require('os').tmpdir(), 'boom-selftest'));
+// perf log (BOOM_PERFLOG=<file.json>): plays a bot match on its own, measures it and quits. Own data folder unless
+// BOOM_PERFLOG_PROFILE=real; BOOM_PERFLOG_SETTINGS='{"quality":"auto",...}' sets localStorage keys first.
+const PERFLOG = process.env.BOOM_PERFLOG;
+if (PERFLOG && process.env.BOOM_PERFLOG_PROFILE !== 'real') app.setPath('userData', path.join(require('os').tmpdir(), 'boom-perflog'));
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 else {
   let win = null;
@@ -101,6 +105,18 @@ else {
           await shot('match');
         }
         app.quit();
+      });
+    }
+    if (PERFLOG) {
+      const wait = ms => new Promise(r => setTimeout(r, ms)), js = c => win.webContents.executeJavaScript(c, true).catch(e => 'ERR ' + e);
+      let primed = false;
+      win.webContents.on('did-finish-load', async () => {
+        if (process.env.BOOM_PERFLOG_SETTINGS && !primed) { primed = true; await js(`(() => { const o = ${process.env.BOOM_PERFLOG_SETTINGS}; for (const k in o) localStorage.setItem(k, typeof o[k] === 'string' ? o[k] : JSON.stringify(o[k])); })()`); win.webContents.reload(); return; }
+        const t0 = Date.now(); while (Date.now() - t0 < 240000 && (await js(`!!(document.getElementById('play') && !document.getElementById('play').disabled)`)) !== true) await wait(1000);
+        await js(`(document.getElementById('lbPlay') || document.getElementById('play')).click(); 1`);
+        await wait(+(process.env.BOOM_PERFLOG_WARM || 6000));
+        const res = await js(require('fs').readFileSync(path.join(__dirname, 'perflog.js'), 'utf8') + `;perflogRun(${+(process.env.BOOM_PERFLOG_SECS || 30)}, ${process.env.BOOM_PERFLOG_TURN === '0' ? 0 : 1})`);
+        fs.writeFileSync(PERFLOG, typeof res === 'string' ? res : JSON.stringify(res, null, 1)); app.quit();
       });
     }
     let imported = false;
