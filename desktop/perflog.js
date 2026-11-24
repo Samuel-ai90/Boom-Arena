@@ -2,11 +2,11 @@
 // view turns slowly (turn = 1), then a few seconds with a GPU sync after every frame. Returns a JSON string.
 // force >= 0 pins that preset (and k > 0 a render-scale factor) with automatic quality switched off.
 function perflogRun(secs, turn, force, k, expr) {
-  if (force >= 0) { window.trackPerf = () => {}; applyPreset(force); if (k > 0 && typeof DRS !== 'undefined') { DRS.k = k; pixelRatio = drsPr(PRESETS[preset].pr); applyPixelRatio(); } }
+  if (force >= 0) { window.trackPerf = () => {}; frameCap = 0; applyPreset(force); if (k > 0 && typeof DRS !== 'undefined') { DRS.k = k; pixelRatio = drsPr(PRESETS[preset].pr); applyPixelRatio(); } }
   let exprOut = null; if (expr) try { exprOut = String((0, eval)(expr)); } catch (e) { exprOut = 'error: ' + e.message; }
   return new Promise(done => {
     const gl = renderer.getContext(), tq = gl.getExtension('EXT_disjoint_timer_query_webgl2');
-    const fences = [], lag = []; let frameT0 = 0;
+    const fences = [], lag = [], inflight = []; let frameT0 = 0;
     const iv = [], cpu = [], gpu = [], sync = [], calls = [], tris = [], pend = [];
     let longTasks = 0, longMs = 0, last = 0, phase = 'run';
     try { new PerformanceObserver(l => { for (const e of l.getEntries()) { longTasks++; longMs += e.duration; } }).observe({ entryTypes: ['longtask'] }); } catch (e) {}
@@ -18,7 +18,9 @@ function perflogRun(secs, turn, force, k, expr) {
       rf.apply(this, arguments);
       if (q) { gl.endQuery(tq.TIME_ELAPSED_EXT); pend.push(q); }
       // GPU lag: from the start of this frame (when the mouse movement was read) to the GPU finishing it
+      // frames still in flight on the GPU when this one starts (2+ means a queue: the screen trails the mouse)
       for (let i = fences.length - 1; i >= 0; i--) { const f = fences[i]; if (gl.getSyncParameter(f.s, gl.SYNC_STATUS) === gl.SIGNALED) { if (phase === 'run') lag.push(t - f.t0); gl.deleteSync(f.s); fences.splice(i, 1); } }
+      if (phase === 'run') inflight.push(fences.length);
       if (fences.length < 8) fences.push({ s: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), t0: frameT0 || t });
       for (let i = pend.length - 1; i >= 0; i--) { const p = pend[i]; if (gl.getQueryParameter(p, gl.QUERY_RESULT_AVAILABLE)) { if (!gl.getParameter(tq.GPU_DISJOINT_EXT)) gpu.push(gl.getQueryParameter(p, gl.QUERY_RESULT)/1e6); gl.deleteQuery(p); pend.splice(i, 1); } }
       if (phase === 'sync') { const a = performance.now(); gl.finish(); sync.push(performance.now() - t); }
@@ -41,7 +43,7 @@ function perflogRun(secs, turn, force, k, expr) {
           over20ms: runIv.filter(x => x > 20).length, frames: runIv.length,
           cpuMs: { p50: pct(cpu, .5), p90: pct(cpu, .9), p99: pct(cpu, .99) },
           gpuMs: tq ? { p50: pct(gpu, .5), p90: pct(gpu, .9), n: gpu.length } : 'no timer query',
-          gpuLagMs: { p50: pct(lag, .5), p90: pct(lag, .9), n: lag.length }, syncFrameMs: { p50: pct(sync, .5), p90: pct(sync, .9), n: sync.length },
+          gpuLagMs: { p50: pct(lag, .5), p90: pct(lag, .9), n: lag.length }, inflight: { avg: avg(inflight), p90: pct(inflight, .9), max: pct(inflight, 1) }, gateSkips: typeof LAT !== 'undefined' ? LAT.skipped : null, syncFrameMs: { p50: pct(sync, .5), p90: pct(sync, .9), n: sync.length },
           draws: avg(runCalls), tris: avg(runTris), longTasks, longMs: Math.round(longMs),
           heapMB: performance.memory ? Math.round(performance.memory.usedJSHeapSize/1048576) : null,
           texMem: renderer.info.memory,

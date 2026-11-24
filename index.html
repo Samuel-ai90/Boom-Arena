@@ -10144,34 +10144,41 @@ async function benchmark() {
     const f = at.clone().sub(p).setY(0).normalize(), r = V(-f.z, 0, f.x);
     bots.forEach((b, i) => { if (i > 3) return; b.group.visible = true; b.group.position.copy(p).setY(0).addScaledVector(f, 7 + i*3).addScaledVector(r, (i - 1.5)*2.2); if (b.model) b.model.traverse(o => { if (o.isMesh) o.castShadow = true; }); });
   };
-  const res = [], cpu = 1.5;
-  const budget = fps => 1000/fps * .88 - cpu;   // headroom for explosions, smoke and close-up firefights
-  // Throughput, not one synced frame at a time: a GPU readback after every frame costs ~10 ms by itself on Apple's
-  // Metal driver, which made every preset look twice as slow and sent Macs to the bottom preset. A run of frames with
-  // one readback at the end measures what the GPU really sustains (the driver queues the frames back to back).
+  const res = [];
+  // Each preset is shown for real, a couple of dozen frames paced by the screen, and judged by whether it keeps up
+  // with the refresh rate. (Timing single frames with a GPU readback after each one, as before, costs ~10 ms by itself
+  // on Apple's Metal driver: every preset looked twice as slow and Macs were sent to the bottom preset.)
+  // The two test views take in the whole map with four soldiers close up, heavier than a normal moment in a match,
+  // so a preset that holds here has headroom for firefights.
+  // (a hidden or minimised window gets no frames: then it gives up, takes a middle preset and doesn't remember it)
+  let stalled = false;
+  const raf = () => new Promise(r => { let done = false; requestAnimationFrame(t => { done = true; r(t); }); setTimeout(() => { if (!done) { stalled = true; r(performance.now()); } }, 250); });
   const time = async i => {
     applyPreset(i);
     let worst = 0;
     for (const v of views) {
       setView(v);
-      for (let k = 0; k < 4; k++) { renderFrame(1/60); sync(); }
-      await new Promise(r => setTimeout(r, 0));
-      const t = [];
-      for (let rep = 0; rep < 3; rep++) { const t0 = performance.now(); for (let k = 0; k < 8; k++) renderFrame(1/60); sync(); t.push((performance.now() - t0)/8); }
-      t.sort((a, b) => a - b); worst = Math.max(worst, t[1]);
+      for (let k = 0; k < 3; k++) { renderFrame(1/60); sync(); }
+      await raf(); await raf();
+      const t = []; let last = await raf();
+      for (let k = 0; k < 20; k++) { renderFrame(1/60); const n = await raf(); t.push(n - last); last = n; }
+      t.sort((a, b) => a - b); worst = Math.max(worst, t[Math.floor(t.length*.6)]);
     }
     return worst;
   };
+  const budget = fps => 1000/fps * 1.12;   // a frame interval that still means "keeping up" (timestamps wobble a little)
   // try presets best-first until one holds the refresh rate; also find one for half rate
   let pick = -1, pickHalf = -1;
   for (let i = 0; i < PRESETS.length; i++) {
     $('play').textContent = `Tuning graphics ${Math.round(i / PRESETS.length * 100)}%`;
     const ms = await time(i); res.push({ i, ms: +ms.toFixed(1) });
+    if (stalled) break;
     if (pickHalf < 0 && ms <= budget(targetFps / 2)) pickHalf = i;
     if (ms <= budget(targetFps)) { pick = i; break; }
   }
   benchResults = res;
   bots.forEach((b, i) => { b.group.visible = keep[i][0]; b.group.position.copy(keep[i][1]); b.castNow = undefined; });
+  if (stalled) { benchResults.stalled = true; frameCap = 0; return Math.max(0, PRESETS.findIndex(p => !p.post)); }
   if (pick >= 0) { frameCap = 0; return pick; }
   // can't hold the full refresh rate: lock to a steady half rate (smoother than an uneven 70-90)
   if (targetFps >= 90 && pickHalf >= 0) { frameCap = targetFps / 2; return pickHalf; }
@@ -10403,7 +10410,7 @@ Promise.all([detectRefresh().then(hz => { targetFps = Math.round(hz); bootMark('
     // the benchmark result is remembered per screen size + map, so only the first visit pays for it
     let cached = null; try { cached = JSON.parse(store.get(benchKey(), 'null')); } catch (e) {}
     if (cached && cached.preset < PRESETS.length) { start = cached.preset; frameCap = cached.cap || 0; }
-    else { start = await benchmark(); saveBench(start); }
+    else { start = await benchmark(); if (!benchResults.stalled) saveBench(start); }
   }
   perf.floor = QUALITY === 'auto' || QUALITY === 'extreme' ? 0 : start;
   applyPreset(start); warmup();
