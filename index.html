@@ -1068,6 +1068,7 @@ scene.add(hemiLight);
 const sun = new THREE.DirectionalLight(lin(MAPDEF.sunCol[0]), MAPDEF.sunCol[1]*1.17);   // 1.4: hard midday key, darker fill -> real sun/shade contrast
 sun.position.copy(SUN_DIR).multiplyScalar(110);
 sun.castShadow = true;
+sun.shadow.camera.layers.enable(1);   // layer 1: shadow-only casters (full-detail shrubs whose on-screen copy is LOD'd)
 const SHADOW_SIZE = EXTREME || HIGH ? 4096 : 1024, SHADOW_EXT = EXTREME ? 45 : 38;
 sun.shadow.mapSize.set(SHADOW_SIZE, SHADOW_SIZE);
 Object.assign(sun.shadow.camera, { left:-SHADOW_EXT, right:SHADOW_EXT, top:SHADOW_EXT, bottom:-SHADOW_EXT, near:1, far:260 });
@@ -2925,7 +2926,7 @@ function plantGlb(file, count, scRange, extra = {}) {
   return new Promise(res => {
     if (count < 1 || !boomHas(file)) return res(0);
     const lodFile = file.replace(/\.glb$/, '_lod.glb');
-    const lodP = extra.noShadow && boomHas(lodFile) && window.BOOM_HAS ? new Promise(r => new THREE.GLTFLoader().load(lodFile, r, undefined, () => r(null))) : Promise.resolve(null);
+    const lodP = (extra.noShadow || extra.lod) && boomHas(lodFile) && window.BOOM_HAS ? new Promise(r => new THREE.GLTFLoader().load(lodFile, r, undefined, () => r(null))) : Promise.resolve(null);
     new THREE.GLTFLoader().load(file, async g => {
       const lodG = await lodP;
       try {
@@ -2974,7 +2975,7 @@ function plantGlb(file, count, scRange, extra = {}) {
               const im = new THREE.InstancedMesh(gg, mat, spots.length); im.count = 0; im.frustumCulled = false;
               im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.receiveShadow = true; scene.add(im); arr.push(im);
             }
-            return;
+            if (extra.noShadow) return;
           }
           // Perf + correctness: three r128 frustum-culls an InstancedMesh by its single source model at the origin, so a
           // map-wide set either vanished when you faced away from the centre or was drawn whole. Split into 2x2 quadrants
@@ -2988,7 +2989,9 @@ function plantGlb(file, count, scRange, extra = {}) {
               box.expandByPoint(_plV.set(x, 0, z)); });
             const sph = box.getBoundingSphere(new THREE.Sphere()); sph.radius += gr * scRange[1] + .5;
             im.geometry = geo; im.userData.cullSphere = sph;
-            im.castShadow = !extra.noShadow; im.receiveShadow = true; im.frustumCulled = false; scene.add(im); if (extra.noShadow) plantCells.push(im);   // shadow casters stay always-visible so off-screen shadows don't drop out
+            im.castShadow = !extra.noShadow; im.receiveShadow = true; im.frustumCulled = false;
+            if (lodSet) { im.layers.set(1); im.receiveShadow = false; }   // 1.4: shadow-only full-detail copy (cached static shadow); the view draws the LOD set
+            scene.add(im); if (extra.noShadow) plantCells.push(im);   // shadow casters stay always-visible so off-screen shadows don't drop out
             if (first) { grassClumpCells.push(im); im.userData.max = list.length; }
           }
           grassClumpMax += first ? spots.length : 0;
@@ -3018,9 +3021,9 @@ function plantGrassClumps() {
     ['props/grass_a.glb', n(900, 580), [.42, .78], { wind: .12, noShadow: true }],
     ['props/grass_b.glb', n(700, 440), [.38, .7], { wind: .11, noShadow: true }],
     ['props/grass_c.glb', n(520, 330), [.35, .65], { wind: .1, noShadow: true }],
-    ['props/fern.glb', n(110, 70), [.55, 1.0], { wind: .07 }],
-    ['props/shrub.glb', n(70, 44), [.5, .95], { wind: .05 }],
-    ['props/shrub_b.glb', n(50, 30), [.55, 1.05], { wind: .05 }],
+    ['props/fern.glb', n(110, 70), [.55, 1.0], { wind: .07, lod: true }],
+    ['props/shrub.glb', n(70, 44), [.5, .95], { wind: .05, lod: true }],
+    ['props/shrub_b.glb', n(50, 30), [.55, 1.05], { wind: .05, lod: true }],
     ['props/sorrel.glb', n(90, 55), [.4, .8], { wind: .08, noShadow: true }],
   ];
   if (!dry) jobs.push(
