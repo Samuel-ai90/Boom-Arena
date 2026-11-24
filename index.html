@@ -512,6 +512,9 @@ if (store.get('boomRealismGen') !== '3') {
     try { const _s = JSON.parse(store.get('boomSettings', '{}') || '{}'); if (_s.texQ === 'low' || _s.texQ === 'medium') { _s.texQ = 'auto'; store.set('boomSettings', JSON.stringify(_s)); } } catch (e) {}
   }
 }
+// 1.6: Auto's benchmark misjudged Macs (it sent them to Fastest), so players picked Extreme by hand, which runs the
+// full post chain GPU-bound with frames queuing behind it (input lag). Back to the fixed Auto once; Extreme stays selectable.
+if (store.get('boomQualGen16') !== '1') { store.set('boomQualGen16', '1'); if (!IS_TOUCH && store.get('boomQuality', 'auto') === 'extreme') store.set('boomQuality', 'auto'); }
 const QUALITY = (q => ['auto', 'extreme', 'high', 'medium', 'low', 'mobile'].includes(q) ? q : 'auto')(store.get('boomQuality', IS_TOUCH ? 'mobile' : 'auto'));
 const AUTO = QUALITY === 'auto', EXTREME = QUALITY === 'extreme' || AUTO, HIGH = !['low', 'medium', 'mobile'].includes(QUALITY);
 // Player settings and key bindings, saved in the browser
@@ -10152,7 +10155,7 @@ async function benchmark() {
   // so a preset that holds here has headroom for firefights.
   // (a hidden or minimised window gets no frames: then it gives up, takes a middle preset and doesn't remember it)
   let stalled = false;
-  const raf = () => new Promise(r => { let done = false; requestAnimationFrame(t => { done = true; r(t); }); setTimeout(() => { if (!done) { stalled = true; r(performance.now()); } }, 250); });
+  const raf = () => new Promise(r => { let done = false; requestAnimationFrame(t => { done = true; r(t); }); setTimeout(() => { if (!done) { stalled = true; r(performance.now()); } }, 1500); });
   const time = async i => {
     applyPreset(i);
     let worst = 0;
@@ -10162,11 +10165,11 @@ async function benchmark() {
       await raf(); await raf();
       const t = []; let last = await raf();
       for (let k = 0; k < 20; k++) { renderFrame(1/60); const n = await raf(); t.push(n - last); last = n; }
-      t.sort((a, b) => a - b); worst = Math.max(worst, t[Math.floor(t.length*.6)]);
+      worst = Math.max(worst, t.reduce((a, b) => a + b, 0)/t.length);   // the average interval: steady frames, not just most of them
     }
     return worst;
   };
-  const budget = fps => 1000/fps * 1.12;   // a frame interval that still means "keeping up" (timestamps wobble a little)
+  const budget = fps => 1000/fps * 1.06;   // an average interval that still means "keeping up" (timestamps wobble a little)
   // try presets best-first until one holds the refresh rate; also find one for half rate
   let pick = -1, pickHalf = -1;
   for (let i = 0; i < PRESETS.length; i++) {
@@ -10301,21 +10304,6 @@ function warmup() {
   brWarm(false);
 }
 let lastFrameAt = 0, prevFrameT = 0, pausedTick = 0;
-// Input lag guard: when the GPU falls behind, the browser keeps accepting frames and queues them, so what you see
-// is two or three frames older than your mouse. A fence after each frame lets the next one start only once the GPU
-// has finished the last, so every frame shows the newest aim (the frame-rate tracking then lowers the render scale).
-const LAT = { gl: renderer.getContext(), fence: null, at: 0, skipped: 0 };
-LAT.ok = !!(LAT.gl.fenceSync && LAT.gl.getSyncParameter);
-function latencyGate(t) {
-  if (!LAT.fence) return false;
-  const gl = LAT.gl;
-  if (running && S.lowLatency !== false && t - LAT.at < 45 && gl.getSyncParameter(LAT.fence, gl.SYNC_STATUS) !== gl.SIGNALED) { LAT.skipped++; return true; }
-  gl.deleteSync(LAT.fence); LAT.fence = null; return false;
-}
-function latencyFence(t) {
-  if (!LAT.ok || !running || S.lowLatency === false || LAT.fence) return;
-  LAT.fence = LAT.gl.fenceSync(LAT.gl.SYNC_GPU_COMMANDS_COMPLETE, 0); LAT.gl.flush(); LAT.at = t;
-}
 // Frame pacing. "Screen" follows the monitor (or the steady half-rate lock Auto graphics may pick),
 // a number caps the rate, and "Unlimited" stops waiting for the screen refresh and renders as fast as the machine can.
 function frameLimit() {
@@ -10332,7 +10320,6 @@ function frame(t, uncapped) {
   scheduleFrame();
   const cap = frameLimit();
   if (cap && t - lastFrameAt < 1000/cap - (uncapped ? .1 : 3)) return;
-  if (latencyGate(t)) return;
   pollPad();
   lastFrameAt = t;
   clock.getDelta();
@@ -10379,7 +10366,7 @@ function frame(t, uncapped) {
   // menus draw at a lower rate (the orbiting menu view at 30, the paused game at 20): no need to heat up a laptop
   // the lobby stands your squad in the map itself: it sets the view, the game draws it
   const lobbyUp = !running && window.BoomLobby && BoomLobby.isOpen(), lobbyStage = lobbyUp && BoomLobby.stage && BoomLobby.stage(dt);
-  if (lobbyStage || (!lobbyUp && (running || (pausedTick++ % (started ? 3 : 2)) === 0))) { renderFrame(dt); latencyFence(t); }
+  if (lobbyStage || (!lobbyUp && (running || (pausedTick++ % (started ? 3 : 2)) === 0))) renderFrame(dt);
   renderPreview(dt);
 }
 
