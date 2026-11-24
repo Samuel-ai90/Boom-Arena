@@ -1887,7 +1887,7 @@ function isoContainerGeo(L, W, H) {
   const longR = Math.max(16, Math.round(L / .11)), shortR = Math.max(10, Math.round(W / .11));
   const side = corrugatedPanel(L - .22, H - .22, longR, .034), end = corrugatedPanel(W - .22, H - .22, shortR, .034);
   add(side, 0, 0, W / 2 - .02); add(side, 0, 0, -W / 2 + .02, 0, Math.PI, 0);
-  add(end, -L / 2 + .02, 0, 0, 0, Math.PI / 2, 0);
+  add(end, -L / 2 + .02, 0, 0, 0, -Math.PI / 2, 0);   // (faces out: with +PI/2 the closed end was see-through from outside)
   // solid twin cargo doors (full end, so the box reads as a closed ISO can)
   add(new THREE.BoxGeometry(.07, H - .2, W - .18), L / 2 - .03, 0, 0);
   const seam = new THREE.BoxGeometry(.08, H - .24, .04);
@@ -1904,7 +1904,7 @@ function isoContainerGeo(L, W, H) {
   const pocket = new THREE.BoxGeometry(.42, .14, W - .18);
   add(pocket, .95, -H / 2 + .09, 0); add(pocket, -.95, -H / 2 + .09, 0);
   const roof = corrugatedPanel(L - .16, W - .16, longR, .016);
-  add(roof, 0, H / 2 - .02, 0, Math.PI / 2, 0, 0);
+  add(roof, 0, H / 2 - .02, 0, -Math.PI / 2, 0, 0);   // (faces up: it used to face down, so from a roof or a tower you saw into the box)
   return mergeGeos(geos);
 }
 const ISO_PLATE = (() => {
