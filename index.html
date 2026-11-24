@@ -805,7 +805,7 @@ class AOPass extends THREE.Pass {
 // own gun is drawn) this works out how much air each pixel looks through, thicker near the ground and thinner up high,
 // plus how much that air is lit from behind by the sun. The final pass blends far geometry toward the sky's own colour
 // and softens its contrast, so distance reads like a camera photo instead of a flat game scene. One depth tap a pixel.
-const HAZE = { L: .7, sun: .16 };   // brightness of the air's own colour, and of the sun glow through it
+const HAZE = { L: .7, sun: .1 };   // brightness of the air's own colour, and of the sun glow through it
 class HazePass extends THREE.Pass {
   constructor(depthTex) {
   super();
@@ -838,7 +838,7 @@ class HazePass extends THREE.Pass {
   }
 }
 const FinalShader = {
-  uniforms: { tDiffuse:{value:null}, tAO:{value:null}, aoK:{value:0}, exposure:{value:.94}, hurt:{value:0}, time:{value:0}, texel:{value:new THREE.Vector2(1/1920, 1/1080)},
+  uniforms: { tDiffuse:{value:null}, tAO:{value:null}, aoK:{value:0}, exposure:{value:.88}, hurt:{value:0}, time:{value:0}, texel:{value:new THREE.Vector2(1/1920, 1/1080)},
     sunUv:{value:new THREE.Vector2(.5, .5)}, flare:{value:0}, ads:{value:0}, sharp:{value:EXTREME ? .2 : .15}, grain:{value:EXTREME ? .008 : .005}, sat:{value:MAPDEF.br ? 1 : 1.04}, split:{value:1},
     tRays:{value:null}, raysK:{value:0}, tBloom:{value:null}, bloomK:{value:0}, tMask:{value:null}, blurVec:{value:new THREE.Vector2()},
     tHaze:{value:null}, hazeK:{value:0}, hazeCol:{value:new THREE.Color()}, sunHaze:{value:new THREE.Color()} },
@@ -1034,7 +1034,7 @@ scene.add(sky);
   dummy.needsUpdate = true; skyMat.uniforms.tSky.value = dummy;
 }
 // a softer key and a little more sky fill: sunlit walls don't blow out and players in shade stay readable
-const hemiLight = new THREE.HemisphereLight(lin(MAPDEF.hemi[0]), lin(MAPDEF.hemi[1]), 0.36);
+const hemiLight = new THREE.HemisphereLight(lin(MAPDEF.hemi[0]), lin(MAPDEF.hemi[1]), 0.22);
 scene.add(hemiLight);
 // Poly Haven puresky HDRI (bundled 2K JPEG): real daylight for the sky dome and image-based light. Missing file keeps the painted sky.
 (function loadHdri() {
@@ -1052,7 +1052,7 @@ scene.add(hemiLight);
       const pm = new THREE.PMREMGenerator(renderer); pm.compileEquirectangularShader();
       const env = pm.fromEquirectangular(tex).texture;
       scene.environment = env; vmScene.environment = env; pm.dispose();
-      hemiLight.intensity = .2;
+      hemiLight.intensity = .12;
     } catch (err) {}
     try {
       const im = tex.image; if (im && im.width) {
@@ -1065,7 +1065,7 @@ scene.add(hemiLight);
     } catch (err) {}
   }, undefined, () => {});
 })();
-const sun = new THREE.DirectionalLight(lin(MAPDEF.sunCol[0]), MAPDEF.sunCol[1]*.8);
+const sun = new THREE.DirectionalLight(lin(MAPDEF.sunCol[0]), MAPDEF.sunCol[1]*1.17);   // 1.4: hard midday key, darker fill -> real sun/shade contrast
 sun.position.copy(SUN_DIR).multiplyScalar(110);
 sun.castShadow = true;
 const SHADOW_SIZE = EXTREME || HIGH ? 4096 : 1024, SHADOW_EXT = EXTREME ? 45 : 38;
@@ -10016,7 +10016,7 @@ function applyPreset(i) {
   if (finalPass) finalPass.uniforms.sharp.value = pixelRatio >= 1.4 ? 0 : EXTREME ? .2 : .15;
   if (sun.shadow.mapSize.x !== P.shadow) { sun.shadow.mapSize.set(P.shadow, P.shadow); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
   FX_LEVEL = P.post ? 2 : P.name === 'Fastest' || P.name === 'Mobile' ? 0 : 1;
-  sun.shadow.radius = P.post ? 3 : P.pcf ? 1.5 : 1; sun.shadow.normalBias = P.shadow >= 4096 ? .02 : .035;
+  sun.shadow.radius = P.post ? 1.2 : P.pcf ? 1.2 : 1;   // 1.4: crisp contact shadows sun.shadow.normalBias = P.shadow >= 4096 ? .02 : .035;
   shadowEvery = P.every; renderer.shadowMap.autoUpdate = P.every === 1; renderer.shadowMap.needsUpdate = true;
 
   if (grassMesh) { grassMesh.count = Math.round(grassMax * P.grass); grassFar.value = 20 + 10*P.grass; }
