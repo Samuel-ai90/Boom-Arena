@@ -4545,7 +4545,11 @@ function loadRealGunLo(d, h, sc) {
   return new Promise(res => new THREE.GLTFLoader().load(d.file.replace(/\.glb$/, '-lo.glb'), gl => {
     const lo = gl.scene, byName = {};
     sc.traverse(o => { if (o.isMesh) byName[o.name] = o; });
-    let ok = true; lo.traverse(o => { if (!o.isMesh) return; const src = byName[o.name]; if (!src) { ok = false; return; } o.material = src.material; o.visible = src.visible; });
+    let ok = true; lo.traverse(o => { if (!o.isMesh) return; const src = byName[o.name]; if (!src) { ok = false; return; } o.material = src.material; o.visible = src.visible;
+      // the simplifier writes interleaved vertex data; the gun baker wants plain arrays
+      const g = o.geometry; for (const k in g.attributes) { const a = g.attributes[k]; if (!a.isInterleavedBufferAttribute && a.array.length === a.count*a.itemSize) continue;
+        const n = a.itemSize, arr = new Float32Array(a.count*n); for (let i = 0; i < a.count; i++) for (let j = 0; j < n; j++) arr[i*n + j] = j === 0 ? a.getX(i) : j === 1 ? a.getY(i) : j === 2 ? a.getZ(i) : a.getW(i);
+        g.setAttribute(k, new THREE.BufferAttribute(arr, n, a.normalized)); } });
     if (!ok) return res();
     const h2 = new THREE.Group(); h2.add(lo); h2.rotation.copy(h.rotation); h2.scale.copy(h.scale); h2.position.copy(h.position); h2.updateMatrixWorld(true);
     cutLoose(lo, d);
