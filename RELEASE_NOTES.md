@@ -1,5 +1,14 @@
 # Boom Arena release notes
 
+## 1.8.0 — interiors, drop-in audio, real trees
+
+Sam's notes after playing 1.7.1: glitched walls and stairs inside buildings, an annoying drop-in sound, and weak 3D renders (trees and building graphics).
+
+- **Building interiors:** Walls now stop at the underside of the next floor / roof slab, so interior wall/floor junctions no longer z-fight. Staircases are separate treads and risers instead of a stacked solid prism; the last tread sits a hair under the landing, and the stairwell hole is padded so treads do not clip the slab. Plaster undersides sit 3 cm under each slab (and the roof), and the extra ceiling plane that sat 1 cm under the roof (and flickered when you looked up) is gone. Windows have a recessed glass pane. Some upper windows have an AC unit, and flat roofs can have a radio mast as well as HVAC.
+- **Drop-in audio:** The harsh looping plane drone is gone. Freefall and parachute use a very soft low wind whisper (gain capped at 0.08) that fades to silence when you land. The parachute-open sting is quieter.
+- **Real 3D trees:** The procedural card/clump oaks, pines and birches are swapped for instanced CC0 models — Poly Haven fir and pine saplings, Small Tree 02, Island Tree 01, and a Grab3D oak — with a lighter LOD mesh past ~110 m, still one draw call per kind.
+- **Palette:** Island grass is retinted toward muted olive, dirt roads toward dusty earth, and asphalt toward worn gray, closer to a Verdansk / Urzikstan look. Existing scanned PBR sets (weathered concrete, brick, stucco, wood floors, tar/gravel roofs, asphalt, gravel) are unchanged.
+
 ## 1.7.1 — loading screen hang
 
 - **Loading no longer hangs on Boom Island.** After the world was built, a leftover interior-prop scan walked every half-metre of the whole island against every collision box (tens of billions of tests) and never finished, so the game stayed on LOADING. That scan now only runs on the small arenas it was written for.

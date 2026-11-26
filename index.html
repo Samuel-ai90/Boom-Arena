@@ -1545,6 +1545,7 @@ MAT.metalDark = new THREE.MeshStandardMaterial({ color: lin(0x3b3f45), roughness
 MAT.metal = new THREE.MeshStandardMaterial({ color: lin(0x8c9198), roughness: .35, metalness: .9 });
 MAT.rust = new THREE.MeshStandardMaterial({ color: lin(0x6e3b1e), roughness: .9, metalness: .3 });
 MAT.glassDark = new THREE.MeshStandardMaterial({ color: lin(0x11161c), roughness: .08, metalness: .9 });
+MAT.winGlass = new THREE.MeshStandardMaterial({ color: lin(0x6a8490), roughness: .12, metalness: .55 });
 MAT.lampOn = new THREE.MeshBasicMaterial({ color: new THREE.Color(8, 6, 3.5) });
 MAT.redLight = new THREE.MeshBasicMaterial({ color: new THREE.Color(10, .4, .3) });
 [MAT.concrete, MAT.concreteDark, MAT.brick, ...MAT.crate, ...MAT.container, MAT.hazard, MAT.metalDark, MAT.metal, MAT.rust].forEach(heightAO);
@@ -2001,6 +2002,10 @@ function wallLine(axis, a, b, c, y0, H, t, ops, mat, o = {}) {
       axisBox(axis, op.at, yt - fw/2, c, op.w, fw, d, o.trim);
       if (op.bottom > 0) axisBox(axis, op.at, yb + .03, c, op.w + .14, .06, d + .12, o.trim);
     }
+    // Recessed window pane (not on doors/shop gates) so openings are not a raw hole from inside.
+    if (op.bottom > .15 && op.w < 3.2) {
+      axisBox(axis, op.at, y0 + (op.bottom + op.top)/2, c, op.w - .06, op.top - op.bottom - .06, .03, MAT.winGlass, false);
+    }
     cur = r;
   }
   piece(cur, b, 0, H);
@@ -2015,12 +2020,20 @@ function rectMinus(R, H) {
   if (hx1 < R.x1) out.push({ x0: hx1, x1: R.x1, z0: hz0, z1: hz1 });
   return out;
 }
-// Straight solid staircase in world coords. (sx, sz) = center of the bottom edge; it climbs `rise` along axis*dir.
+// Staircase in world coords. (sx, sz) = center of the bottom edge; it climbs `rise` along axis*dir.
+// Visuals are separate treads + risers (not a solid stacked prism). Collision is a slightly shorter solid
+// so the last tread never sits coplanar with the landing slab (that caused z-fighting / "glitched" stairs).
 function stairRun(sx, sz, axis, dir, width, y0, rise, mat = MAT.wfloor) {
-  const n = Math.max(2, Math.round(rise / .2)), h = rise / n, run = .3;
+  const n = Math.max(2, Math.round(rise / .2)), h = rise / n, run = .3, TH = .05, RS = .035;
   for (let i = 0; i < n; i++) {
     const along = (i + .5) * run * dir;
-    block(axis === 'x' ? sx + along : sx, y0, axis === 'z' ? sz + along : sz, axis === 'x' ? run : width, (i + 1)*h, axis === 'z' ? run : width, mat, 'wood', { tile: 1 });
+    const x = axis === 'x' ? sx + along : sx, z = axis === 'z' ? sz + along : sz;
+    const top = y0 + (i + 1) * h, visTop = i === n - 1 ? top - .02 : top;
+    solid(x, z, axis === 'x' ? run : width, axis === 'z' ? run : width, Math.max(.1, visTop - y0), 'wood', false, y0);
+    mesh(new THREE.BoxGeometry(axis === 'x' ? run + .02 : width, TH, axis === 'z' ? run + .02 : width), mat, x, visTop - TH/2, z);
+    const rAlong = (axis === 'x' ? sx : sz) + i * run * dir + dir * (RS/2);
+    const rH = Math.max(.04, (i === 0 ? h : h) - (i === n - 1 ? .02 : 0) - .002);
+    mesh(new THREE.BoxGeometry(axis === 'x' ? RS : width, rH, axis === 'z' ? RS : width), mat, axis === 'x' ? rAlong : sx, y0 + i*h + rH/2, axis === 'z' ? rAlong : sz);
   }
   return { n, h, run, length: n*run };
 }
@@ -2041,39 +2054,51 @@ function building(o) {
   const X = lx => cx + s*lx, Z = lz => cz + s*lz, hw = w/2, hd = d/2;
   const wo = { trim: o.trim, surface: o.surface || 'wood', tile: 2 };
   const ops = (side, f, map) => (o.open[side] || []).filter(q => q[0] === f).map(q => opening(q[1], map(q[2])));
+  // Walls stop at the underside of the next floor / roof slab so they never overlap it (z-fighting on
+  // interior wall/floor junctions and looking up at the ceiling).
+  const SLAB = .25, wallH = fh - SLAB;
   for (let f = 0; f < floors; f++) {
     const y0 = f*fh;
-    wallLine('x', X(-hw), X(hw), Z(-hd + t/2), y0, fh, t, ops('n', f, X), o.ext, wo);
-    wallLine('x', X(-hw), X(hw), Z(hd - t/2), y0, fh, t, ops('s', f, X), o.ext, wo);
-    wallLine('z', Z(-hd + t), Z(hd - t), X(-hw + t/2), y0, fh, t, ops('w', f, Z), o.ext, wo);
-    wallLine('z', Z(-hd + t), Z(hd - t), X(hw - t/2), y0, fh, t, ops('e', f, Z), o.ext, wo);
+    wallLine('x', X(-hw), X(hw), Z(-hd + t/2), y0, wallH, t, ops('n', f, X), o.ext, wo);
+    wallLine('x', X(-hw), X(hw), Z(hd - t/2), y0, wallH, t, ops('s', f, X), o.ext, wo);
+    wallLine('z', Z(-hd + t), Z(hd - t), X(-hw + t/2), y0, wallH, t, ops('w', f, Z), o.ext, wo);
+    wallLine('z', Z(-hd + t), Z(hd - t), X(hw - t/2), y0, wallH, t, ops('e', f, Z), o.ext, wo);
     for (const [ax, a, b, c, iops] of (o.inner || [])) {
       const map = ax === 'x' ? X : Z, cmap = ax === 'x' ? Z : X;
-      wallLine(ax, map(a), map(b), cmap(c), y0, fh, .16, iops.filter(q => q[0] === f).map(q => opening(q[1], map(q[2]))), o.int || o.ext, { trim: o.trim, surface: 'wood', tile: 2 });
+      wallLine(ax, map(a), map(b), cmap(c), y0, wallH, .16, iops.filter(q => q[0] === f).map(q => opening(q[1], map(q[2]))), o.int || o.ext, { trim: o.trim, surface: 'wood', tile: 2 });
     }
   }
   const inner = { x0: -hw + t, x1: hw - t, z0: -hd + t, z1: hd - t };
   const toWorld = r => ({ x: (X(r.x0) + X(r.x1))/2, z: (Z(r.z0) + Z(r.z1))/2, w: Math.abs(r.x1 - r.x0), d: Math.abs(r.z1 - r.z0) });
   // ground floor surface (visual only)
   { const g = toWorld(inner); const p = mesh(new THREE.PlaneGeometry(g.w, g.d), o.floorMat || MAT.wfloor, g.x, .012, g.z, scene, false); p.rotation.x = -Math.PI/2; }
-  // upper floors, with a hole above the stairs
+  // upper floors, with a padded hole above the stairs (padding stops treads clipping the slab edge)
   for (let f = 1; f < floors; f++) {
-    const st = o.stairs, y0 = (f - 1)*fh;
+    const st = o.stairs; if (!st) break;
+    const y0 = (f - 1)*fh;
     const n = Math.max(2, Math.round(fh / .2)), rise = fh / n, run = .3;
-    stairRun(st.axis === 'x' ? X(st.lx) : X(st.lx), st.axis === 'z' ? Z(st.lz) : Z(st.lz), st.axis, st.dir*s, st.width, y0, fh, o.stairMat || MAT.wfloor);
+    stairRun(X(st.lx), Z(st.lz), st.axis, st.dir*s, st.width, y0, fh, o.stairMat || MAT.wfloor);
     let k = 0; while (k < n && (k + 1)*rise <= fh - 2.05) k++;
     const a0 = (st.axis === 'x' ? st.lx : st.lz) + k*run*st.dir, a1 = (st.axis === 'x' ? st.lx : st.lz) + n*run*st.dir;
     const c0 = (st.axis === 'x' ? st.lz : st.lx) - st.width/2, c1 = c0 + st.width;
-    const hole = st.axis === 'x' ? { x0: Math.min(a0, a1), x1: Math.max(a0, a1), z0: c0, z1: c1 } : { x0: c0, x1: c1, z0: Math.min(a0, a1), z1: Math.max(a0, a1) };
-    for (const r of rectMinus(inner, hole)) { const g = toWorld(r); block(g.x, f*fh - .25, g.z, g.w, .25, g.d, o.floorMat || MAT.wfloor, 'wood', { tile: 2 }); }
-    // railing on the open long side of the stairwell and across its low end
+    const pad = .08;
+    const hole = st.axis === 'x' ? { x0: Math.min(a0, a1) - pad, x1: Math.max(a0, a1) + pad, z0: c0 - pad, z1: c1 + pad } : { x0: c0 - pad, x1: c1 + pad, z0: Math.min(a0, a1) - pad, z1: Math.max(a0, a1) + pad };
+    for (const r of rectMinus(inner, hole)) {
+      const g = toWorld(r);
+      block(g.x, f*fh - SLAB, g.z, g.w, SLAB, g.d, o.floorMat || MAT.wfloor, 'wood', { tile: 2 });
+      // plaster underside so you never look up into the floor texture, offset so it cannot z-fight the slab
+      const pl = mesh(new THREE.PlaneGeometry(g.w, g.d), MAT.plaster, g.x, f*fh - SLAB - .03, g.z, scene, false);
+      pl.rotation.x = Math.PI/2;
+    }
     const openSide = st.open === undefined ? (st.axis === 'x' ? (Math.abs(c0 - inner.z0) < Math.abs(c1 - inner.z1) ? c1 : c0) : (Math.abs(c0 - inner.x0) < Math.abs(c1 - inner.x1) ? c1 : c0)) : st.open;
     if (st.axis === 'x') { railing('x', X(Math.min(a0, a1)), X(Math.max(a0, a1)), Z(openSide), f*fh); railing('z', Z(c0), Z(c1), X(a0), f*fh); }
     else { railing('z', Z(Math.min(a0, a1)), Z(Math.max(a0, a1)), X(openSide), f*fh); railing('x', X(c0), X(c1), Z(a0), f*fh); }
   }
-  // roof
+  // roof slab sits on top of the walls (walls end at top-SLAB). Slightly shorter than before so it does not
+  // overlap a second ceiling plane.
   const top = floors*fh;
-  block(cx, top - .25, cz, w + .1, .3, d + .1, o.roofSlab || o.ext, o.surface || 'wood', { tile: 2 });
+  block(cx, top - SLAB, cz, w + .08, SLAB + .05, d + .08, o.roofSlab || o.ext, o.surface || 'wood', { tile: 2 });
+  { const g = toWorld(inner); const pl = mesh(new THREE.PlaneGeometry(g.w, g.d), MAT.plaster, g.x, top - SLAB - .03, g.z, scene, false); pl.rotation.x = Math.PI/2; }
   if (o.roof === 'pitched') {
     const rh = o.roofH || 2.2, sh = new THREE.Shape();
     sh.moveTo(-hw - .45, 0); sh.lineTo(hw + .45, 0); sh.lineTo(0, rh); sh.lineTo(-hw - .45, 0);

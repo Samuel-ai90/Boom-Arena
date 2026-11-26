@@ -364,7 +364,7 @@ function brChute(f) {
   const d = f.pos.distanceTo(camera.position);
   // other people's parachutes: only close ones, and not a dozen at once when a crowd opens together
   if (f.isPlayer || (d < 40 && now - (BR.chuteSndT || -9) > .35)) {
-    if (!f.isPlayer) BR.chuteSndT = now; const v = f.isPlayer ? 1 : .5/(1 + d*.1); src(.5, 'bandpass', 380, 2.2*v, outNode(.6, 0, false), AC ? AC.currentTime : 0, .7); thud(140, .35, .5*v); }
+    if (!f.isPlayer) BR.chuteSndT = now; const v = f.isPlayer ? 1 : .5/(1 + d*.1); src(.35, 'lowpass', 420, .7*v, outNode(.2, 0, false), AC ? AC.currentTime : 0, .45); thud(120, .2, .16*v); }
 }
 // steering in the air (you with the keys, bots toward where they want to land)
 function brAirMove(f, dt, ctl) {
@@ -389,6 +389,7 @@ function brLand(f, gy) {
   f.pos.y = gy; f.velY = 0; f.onGround = true; collide(f.pos, R);
   if (b.canopy) b.canopy.visible = false;
   if (f.isPlayer) {
+    brLoops(false);
     player.vel = { x: b.vx*.35, z: b.vz*.35 }; RS.dip.v -= 1.4; RS.mv.v -= 2; thud(320, .18, .55); landSlowT = .2;
     BR.vmCanopy.visible = false; equipLoadout(); switchAnim = .8;
     if (!BR.said.land) { BR.said.land = true; later(.6, () => centerMsg('LOOT UP · OPEN SUPPLY BOXES · FIND CASH')); }
@@ -484,8 +485,10 @@ function brLoops(on) {
     const f = AC.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
     const g = AC.createGain(); g.gain.value = 0; s.connect(f); f.connect(g); g.connect(outNode(1, 0, false)); s.start(); return { s, f, g };
   };
-  if (on && !BR.loopPlane) { BR.loopPlane = mk2(90, 2.5, 'lowpass'); BR.loopWind = mk2(700, .6, 'bandpass'); }
-  if (!on && BR.loopPlane) { for (const L of [BR.loopPlane, BR.loopWind]) { try { L.s.stop(); } catch (e) {} } BR.loopPlane = BR.loopWind = null; }
+  // No engine drone: the old 90 Hz lowpass loop was a harsh buzz for the whole drop-in. Keep only a
+  // soft low wind whisper that fades cleanly once you land.
+  if (on && !BR.loopWind) { BR.loopWind = mk2(260, .4, 'lowpass'); }
+  if (!on && BR.loopWind) { try { BR.loopWind.s.stop(); } catch (e) {} BR.loopWind = null; BR.loopPlane = null; }
 }
 // =====================================================================
 // Loot
@@ -1352,18 +1355,21 @@ function brTick(dt) {
     if (P.s > 1.35) BR.planeMesh.visible = false;
   }
   if (BR.state === 'plane' && fighters.every(f => !f.br || f.br.st !== 'plane')) BR.state = 'live';
-  // sound: the plane's drone and the wind while you fall
+  // sound: a soft wind whisper while you fall / parachute (no plane drone). Fades to silence on landing.
   // watchdog: report (once) if anything has gone non-finite, with enough to find out why
   if (!BR.nanSaid && (!isFinite(camera.position.x + camera.position.y + camera.position.z) || !isFinite(player.pos.x + player.pos.y + player.pos.z) || !isFinite(P.pos.x) || !isFinite(now))) {
     BR.nanSaid = true;
     console.error('BR NaN', JSON.stringify({ cam: camera.position.toArray(), pos: player.pos.toArray(), plane: P.pos.toArray(), s: P.s, now, yaw, pitch, st: player.br && player.br.st, alive: player.alive, br: player.br && { vx: player.br.vx, vy: player.br.vy, vz: player.br.vz, alt: player.br.alt }, eyeH, fov: camera.fov, near: camera.near, duel: !!BR.duel }));
   }
-  if (BR.loopPlane && isFinite(camera.position.x + P.pos.x)) {
-    const d = camera.position.distanceTo(P.pos), inPlane = player.br && player.br.st === 'plane';
-    const t = AC.currentTime;   // (eased, not set each frame: direct jumps crackle)
-    BR.loopPlane.g.gain.setTargetAtTime(BR.planeMesh.visible ? (inPlane ? .5 : .9/(1 + d*.03)) : 0, t, .08);
-    const st = player.br && player.br.st, sp = st === 'fall' || st === 'chute' ? Math.hypot(player.br.vx, player.br.vy, player.br.vz) : 0;
-    if (isFinite(sp)) { BR.loopWind.g.gain.setTargetAtTime(Math.min(.7, sp/45), t, .12); BR.loopWind.f.frequency.setTargetAtTime(500 + sp*12, t, .15); }
+  if (BR.loopWind && AC) {
+    const t = AC.currentTime;
+    const st = player.br && player.br.st, air = st === 'fall' || st === 'chute' || st === 'plane';
+    const sp = air && player.br ? Math.hypot(player.br.vx || 0, player.br.vy || 0, player.br.vz || 0) : 0;
+    if (isFinite(sp)) {
+      const g = air ? Math.min(.08, .025 + Math.min(sp, 60) / 900) : 0;
+      BR.loopWind.g.gain.setTargetAtTime(g, t, air ? .22 : .18);
+      BR.loopWind.f.frequency.setTargetAtTime(200 + Math.min(sp, 50) * 2.5, t, .25);
+    }
   }
   brGas(dt);
   brUpdateItems(dt); brUpdateCrates(dt); brUpdateDrops(dt);

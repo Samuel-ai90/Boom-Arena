@@ -1202,7 +1202,7 @@ function islePBR() {
   for (const m of [MI.red, MI.white, MI.green, MI.blue, MI.cream, MI.grey]) pbrApply(m, 'weathered_plank_siding', { noMap: true, ns: 1.2 });
   pbrApply(MI.stone, 'concrete_wall_008', { tint: 0xd8cbb2 }); pbrApply(MI.army, 'concrete_wall_008', { tint: 0x9aa085 });
   pbrApply(MI.plank, 'weathered_plank_siding', { tint: 0xe0c8a8 });
-  pbrApply(MI.dirtRoad, 'gravel_road', { rep: 2.5 }); pbrApply(MI.road, 'asphalt_02', { rep: 2.5 });
+  pbrApply(MI.dirtRoad, 'gravel_road', { rep: 2.5, tint: 0xc4b49a }); pbrApply(MI.road, 'asphalt_02', { rep: 2.5, tint: 0x9a9a96, ns: 1.35 });
   pbrApply(MI.pave, 'rectangular_paving', { rep: 1.2 }); pbrApply(MI.quay, 'concrete_floor_02', { rep: 2 });
   for (const m of MI.stucco) pbrApply(m, 'white_stucco', { tint: m.color.clone().convertLinearToSRGB().getHex() });
   pbrApply(MI.brickRed, 'red_brick_03'); pbrApply(MI.brickDark, 'red_brick_03', { tint: 0x9a8a82 });
@@ -1405,7 +1405,7 @@ function isleLand() {
   const mat = stdMat(C.grass, 1, { roughness: .95, bumpScale: .04, normal: 1.1, rough: [1, -.1] });
   const scan = !!(window.BOOM_TEX && BOOM_TEX.leafy_grass);   // photo-scanned ground (textures.js) when it's there
   let sandTex = T_(C.sand), rockTex = T_(rockC), dirtTex = T_(C.sand), leafTex = dirtTex;
-  if (scan) { pbrApply(mat, 'leafy_grass', { tint: 0xb8c49a }); sandTex = pbrTex('coast_sand_01', 'd', 1); rockTex = pbrTex('rock_face', 'd', 1); dirtTex = pbrTex('gravel_road', 'd', 1); leafTex = pbrTex('forest_leaves_02', 'd', 1); }
+  if (scan) { pbrApply(mat, 'leafy_grass', { tint: 0x9aa36c }); sandTex = pbrTex('coast_sand_01', 'd', 1); rockTex = pbrTex('rock_face', 'd', 1); dirtTex = pbrTex('gravel_road', 'd', 1); leafTex = pbrTex('forest_leaves_02', 'd', 1); }
   function T_(c) { const t = T(c, 1); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; }
   const G = 256, LV = 4, morph = [[80, 116], [170, 244], [380, 500], [1e5, 1e5]];
   mat.onBeforeCompile = sh => {
@@ -1711,7 +1711,7 @@ function isleForest() {
     const k = key(x, z); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(s);
   }
   const planted = (ISLE.plant || []).map(([x, z, sc]) => [x, z, sc, Math.floor(Math.random()*3), true]);
-  const all = spots.concat(planted), o = new THREE.Object3D(), col = new THREE.Color(), lod = [];
+  const all = spots.concat(planted), o = new THREE.Object3D(), col = new THREE.Color(), lod = [], treeLod = [];
   kinds.forEach(([type, hi, lo], ki) => {
     const mine = all.filter(s => s[3] === ki); if (!mine.length) return;
     const n = mine.length, mats = new Float32Array(n*16), cols = new Float32Array(n*3);
@@ -1721,7 +1721,8 @@ function isleForest() {
       o.matrix.toArray(mats, i*16); col.setRGB(rand(.86, 1.08), rand(.92, 1.08), rand(.8, 1.05)).toArray(cols, i*3);
       if (!mine[i][4]) { const r = (type === 'pine' ? .5 : type === 'birch' ? .32 : .6)*s; solid(x, z, r, r, 4*s, 'wood', false, gy - .2); }
     });
-    lod.push(isleLodSet(mine, mats, cols, hi.canopy, lo.canopy, type === 'pine' ? needleMat : leafMat, hi.trunk, lo.trunk, barkMat, 110, 700));
+    const L = isleLodSet(mine, mats, cols, hi.canopy, lo.canopy, type === 'pine' ? needleMat : leafMat, hi.trunk, lo.trunk, barkMat, 110, 700);
+    L.type = type; lod.push(L); treeLod.push(L);
   });
   ISLE.trees = spots;
   isleForestFloor(spots);
@@ -1772,9 +1773,106 @@ function isleForest() {
   });
   isleDeadwood(spots, ok);
   isleCliffs(ok);
+  isleScanTrees(treeLod);
 }
 // 1.7: the boulders become photo-scanned rocks (Poly Haven, CC0; the same three files the arenas use) once they load:
 // same instances, spots and sizes (still one draw call per kind for the whole island)
+// 1.8: replace the procedural card/clump trees with real CC0 3D trees (Poly Haven fir/pine/deciduous
+// and a Grab3D oak), instanced, with a lighter LOD mesh past ~110 m. Same spots, scales and collision.
+function isleScanTrees(lod) {
+  if (typeof boomHas !== 'function' || typeof THREE === 'undefined' || !THREE.GLTFLoader) return;
+  const FILES = {
+    oak:   ['props/real_oak.glb',   'props/real_oak_lod.glb',   'props/real_tree_a.glb', 'props/real_tree_a_lod.glb'],
+    pine:  ['props/real_fir.glb',   'props/real_fir_lod.glb',   'props/real_pine.glb',  'props/real_pine_lod.glb'],
+    birch: ['props/real_tree_b.glb', 'props/real_tree_b_lod.glb', 'props/real_tree_a.glb', 'props/real_tree_a_lod.glb'],
+  };
+  const cache = {};
+  const loadOne = (file) => new Promise(res => {
+    if (!file || !boomHas(file)) return res(null);
+    if (cache[file]) return cache[file].then(res);
+    cache[file] = new Promise(ok => {
+      new THREE.GLTFLoader().load(file, g => {
+        g.scene.updateMatrixWorld(true);
+        const leaf = [], trunk = [];
+        g.scene.traverse(q => {
+          if (!q.isMesh || !q.geometry) return;
+          const geo = q.geometry.clone().applyMatrix4(q.matrixWorld);
+          const mat = q.material, n = ((mat && mat.name) || q.name || '') + '';
+          const isLeaf = (mat && (mat.alphaTest > 0 || mat.transparent || mat.alphaMap)) || /leaf|twig|needle|foliage/i.test(n);
+          (isLeaf ? leaf : trunk).push({ geo, mat });
+        });
+        const mergeSafe = list => {
+          if (list.length === 1) return list[0];
+          let nv = 0, ni = 0;
+          for (const g of list) { const c = g.attributes.position.count; nv += c; ni += g.index ? g.index.count : c; }
+          const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2);
+          const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+          let vo = 0, io = 0, p = new THREE.Vector3(), n = new THREE.Vector3();
+          for (const g of list) {
+            const c = g.attributes.position.count, pa = g.attributes.position, na = g.attributes.normal, ua = g.attributes.uv, start = vo;
+            for (let i = 0; i < c; i++, vo++) {
+              p.fromBufferAttribute(pa, i); pos[vo*3] = p.x; pos[vo*3+1] = p.y; pos[vo*3+2] = p.z;
+              if (na) { n.fromBufferAttribute(na, i); nor[vo*3] = n.x; nor[vo*3+1] = n.y; nor[vo*3+2] = n.z; }
+              if (ua) { uv[vo*2] = ua.getX(i); uv[vo*2+1] = ua.getY(i); }
+            }
+            if (g.index) { const a = g.index.array, nidx = g.index.count; for (let i = 0; i < nidx; i++) idx[io++] = a[i] + start; }
+            else for (let i = 0; i < c; i++) idx[io++] = start + i;
+          }
+          const out = new THREE.BufferGeometry();
+          out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+          out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+          out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+          out.setIndex(new THREE.BufferAttribute(idx, 1));
+          out.computeBoundingSphere();
+          return out;
+        };
+        const pack = (arr, fallbackLeaf) => {
+          if (!arr.length) return null;
+          const geo = mergeSafe(arr.map(a => a.geo));
+          const mat = arr[0].mat.clone ? arr[0].mat.clone() : arr[0].mat;
+          if (fallbackLeaf) { mat.alphaTest = mat.alphaTest || .4; mat.side = THREE.DoubleSide; if (mat.transparent && mat.opacity >= .99) mat.transparent = false; }
+          mat.envMapIntensity = .5;
+          for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) if (mat[k]) mat[k].anisotropy = Math.min(8, MAXANISO);
+          return { geo, mat };
+        };
+        // If the model is a single combined mesh (Grab3D oak), use it as the canopy and drop the trunk slot.
+        const L = pack(leaf, true), T = pack(trunk, false);
+        ok(L || T ? { leaf: L, trunk: T && L ? T : null, whole: (!L && T) ? T : (!T && L) ? L : null } : null);
+      }, undefined, () => ok(null));
+    });
+    cache[file].then(res);
+  });
+  const swap = (im, packed, cast) => {
+    if (!im || !packed) return im;
+    const old = im.geometry;
+    im.geometry = packed.geo;
+    im.material = packed.mat;
+    im.castShadow = !!cast;
+    if (old && old !== packed.geo) old.dispose();
+    return im;
+  };
+  const lodOnly = QUALITY === 'low' || QUALITY === 'mobile';
+  lod.forEach((L, i) => {
+    const type = L.type || 'oak';
+    const files = FILES[type]; if (!files) return;
+    const variant = i % 2;
+    const hiFile = files[variant * 2], loFile = files[variant * 2 + 1];
+    Promise.all([loadOne(lodOnly ? loFile : hiFile), loadOne(loFile)]).then(([hi, lo]) => {
+      try {
+        hi = hi || lo; lo = lo || hi; if (!hi) return;
+        const hiLeaf = hi.leaf || hi.whole, hiTrunk = hi.trunk;
+        const loLeaf = (lo && (lo.leaf || lo.whole)) || hiLeaf, loTrunk = (lo && lo.trunk) || hiTrunk;
+        L.hiC = swap(L.hiC, hiLeaf, true);
+        L.loC = swap(L.loC, loLeaf, false);
+        if (hiTrunk) L.hiT = swap(L.hiT, hiTrunk, true); else if (L.hiT) { L.hiT.count = 0; L.hiT.visible = false; }
+        if (loTrunk) L.loT = swap(L.loT, loTrunk, false); else if (L.loT) { L.loT.count = 0; L.loT.visible = false; }
+        window.__treeSwap = (window.__treeSwap || 0) + 1;
+        if (ISLE.treeLod && camera && camera.position) { ISLE.treeLod({ x: camera.position.x + 20, z: camera.position.z }); ISLE.treeLod(camera.position); }
+        if (typeof SHC !== 'undefined' && SHC.statics) { SHC.ready = false; renderer.shadowMap.needsUpdate = true; }
+      } catch (e) { console.error('isleScanTrees', L.type, e && e.stack || e); }
+    });
+  });
+}
 function isleScanRock(m, k) {
   if (QUALITY === 'low' || QUALITY === 'mobile' || typeof boomHas !== 'function') return;
   const f = ['props/rock_boulder_02.glb', 'props/rock_boulder_04.glb', 'props/rock_boulder_05.glb'][k];
@@ -2031,6 +2129,11 @@ function decorateBuilding(o) {
           for (const sd of [-1, 1]) { const [bx, bz] = at(ax, op.at + sd*(op.w/2 + .3), c, .45, nx, nz); dmBox(.06, .5, .06, trim, bx, op.top + .2, bz, false); }
         }
       }
+      // window AC / vent on some upper windows (Warzone rooftop/facade clutter)
+      if (!isDoor && f > 0 && op.w < 2 && ((hsh + f + Math.round(op.at)) % 3 === 0)) {
+        const [ax2, az] = at(ax, op.at, c, .28, nx, nz);
+        box(ax, ax2, az, y0 + op.bottom + .32, .62, .38, .36, DM.metal);
+      }
     }
   }
   // shop fronts: striped awnings over the big ground-floor openings, sloping down away from the wall
@@ -2067,8 +2170,14 @@ function decorateBuilding(o) {
           for (const [sd, a] of (o.roofGaps || [])) { const [gx, gz] = sd === 'n' ? [X(a), Z(-hd)] : sd === 's' ? [X(a), Z(hd)] : sd === 'w' ? [X(-hw), Z(a)] : [X(hw), Z(a)]; if (Math.hypot(gx - x, gz - z) < 3.2) bad = true; }
           if (bad) continue;
         }
-        if (k % 2 === 0) { block(x, y, z, 1.2, .9, 1, DM.metal, 'metal', { tile: 1 }); mesh(new THREE.CylinderGeometry(.34, .34, .05, 16), DM.black, x, y + .93, z, scene, false); }
-        else { block(x, y, z, .6, 1.1, .6, DM.metal, 'metal', { tile: 1 }); mesh(new THREE.CylinderGeometry(.4, .4, .14, 12), DM.metal, x, y + 1.17, z); }
+        if (k % 3 === 0) { block(x, y, z, 1.4, .85, 1.1, DM.metal, 'metal', { tile: 1 }); mesh(new THREE.CylinderGeometry(.36, .36, .06, 16), DM.black, x, y + .88, z, scene, false); }
+        else if (k % 3 === 1) { block(x, y, z, .7, 1.15, .7, DM.metal, 'metal', { tile: 1 }); mesh(new THREE.CylinderGeometry(.42, .42, .14, 12), DM.metal, x, y + 1.22, z); }
+        else {
+          // radio mast / antenna
+          mesh(new THREE.CylinderGeometry(.04, .06, 2.4, 8), DM.steel, x, y + 1.2, z);
+          mesh(new THREE.BoxGeometry(.7, .08, .08, 1, 1, 1), DM.metal, x, y + 2.1, z);
+          solid(x, z, .2, .2, 2.4, 'metal', true, y, { vaultOnly: true });
+        }
         k++;
       }
     }
@@ -2134,11 +2243,11 @@ function furnish(o) {
       if (f > 0) doors.push(st.axis === 'x' ? [X(st.lx + L), Z(st.lz)] : [X(st.lx), Z(st.lz + L)]);
     }
     const floorAt = (x, z) => f === 0 || queryBoxes(x - .05, z - .05, x + .05, z + .05, near).some(b => Math.abs(b.maxY - y) < .06 && b.minX <= x && b.maxX >= x && b.minZ <= z && b.maxZ >= z);
-    // a ceiling under the roof, lights, a baseboard
-    const ceilY = (f + 1)*fh - .26;
-    if (f === floors - 1 && o.roof !== 'none') { const pl = mesh(new THREE.PlaneGeometry(w - 2*t, d - 2*t), DM.ceil, cx, ceilY, cz, scene, false); pl.rotation.x = Math.PI/2; }
+    // lights under the plaster underside that building() already placed (do not add a second ceiling plane:
+    // that used to sit 1 cm under the roof slab and z-fight when you looked up).
+    const ceilY = (f + 1)*fh - .25 - .05;
     const nl = Math.max(1, Math.round(w*d/30));
-    for (let k = 0; k < nl; k++) { const lx = cx + ((k + .5)/nl*2 - 1)*hw*.8; dmBox(.6, .04, .6, DM.light, lx, ceilY - .02, cz, false); }
+    for (let k = 0; k < nl; k++) { const lx = cx + ((k + .5)/nl*2 - 1)*hw*.8; dmBox(.6, .04, .6, DM.light, lx, ceilY, cz, false); }
     for (const [ax, c, L] of [['x', Z(-hd + .02), w - 2*t], ['x', Z(hd - .02), w - 2*t], ['z', X(-hw + .02), d - 2*t], ['z', X(hw - .02), d - 2*t]])
       axisBox(ax, ax === 'x' ? cx : cz, y + .07, c, L, .14, .03, DM.base, false);
     // furniture backed against the walls
