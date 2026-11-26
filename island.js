@@ -1568,7 +1568,7 @@ function isleFoliageTex() {
       g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a)*len, y + Math.sin(a)*len); g.stroke();
     }
   });
-  const tex = (c, rep) => { const t = T(c, 1); t.wrapS = rep ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping; t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = 4; return t; };
+  const tex = (c, rep) => { const t = T(c, 1); t.wrapS = rep ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping; t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = MAXANISO; return t; };
   ISLE_FOL.leaf = tex(leaf, false); ISLE_FOL.needle = tex(needle, true);
   return ISLE_FOL;
 }
@@ -1838,7 +1838,7 @@ function isleScanTrees(lod) {
           const mat = arr[0].mat.clone ? arr[0].mat.clone() : arr[0].mat;
           if (fallbackLeaf) { mat.alphaTest = mat.alphaTest || .4; mat.side = THREE.DoubleSide; if (mat.transparent && mat.opacity >= .99) mat.transparent = false; }
           mat.envMapIntensity = .5;
-          for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) if (mat[k]) mat[k].anisotropy = Math.min(8, MAXANISO);
+          for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) if (mat[k]) mat[k].anisotropy = MAXANISO;
           return { geo, mat };
         };
         // If the model is a single combined mesh (Grab3D oak), use it as the canopy and drop the trunk slot.
@@ -1889,7 +1889,7 @@ function isleScanRock(m, k) {
     const bb = geo.boundingBox, c = bb.getCenter(new THREE.Vector3()), rx = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z)/2, ry = bb.max.y - bb.min.y;
     // centred, standing on its base, ~2.3 x 2 m footprint and at least 1.25 m tall per unit of scale (like the old ones)
     geo.translate(-c.x, -bb.min.y - .12*ry, -c.z); geo.scale(1.15/rx, Math.max(ry/rx, .62)*1.05/ry, 1.15/rx);
-    const mat = src.material; mat.envMapIntensity = .55; for (const t of ['map', 'normalMap', 'roughnessMap']) if (mat[t]) mat[t].anisotropy = Math.min(8, MAXANISO);
+    const mat = src.material; mat.envMapIntensity = .55; for (const t of ['map', 'normalMap', 'roughnessMap']) if (mat[t]) mat[t].anisotropy = MAXANISO;
     const old = m.geometry; m.geometry = geo; m.material = mat; old.dispose();
     const col = new THREE.Color(); for (let i = 0; i < m.count; i++) { const v = rand(.82, 1.05); m.setColorAt(i, col.setRGB(v, v*.98, v*.94)); }
     m.instanceColor.needsUpdate = true;

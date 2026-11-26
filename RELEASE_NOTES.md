@@ -1,5 +1,18 @@
 # Boom Arena release notes
 
+## 2.0.0 — rendering pipeline and image clarity
+
+Layer 1 of the visual overhaul: the image is sharper and less washed-out, without changing aircraft, terrain, or buildings.
+
+- **Sharpen at every density:** Contrast-adaptive sharpening used to turn off at a pixel ratio of 1.4 or higher, so Retina / Sharp / Auto looks (including a 14" M1 Pro at 1.5x) had no sharpening at all. It now stays on, scaled down at higher densities, and is clamped to the local neighbourhood so edges stay crisp without halos.
+- **Cleaner tone mapping:** The Cinematic grade no longer pre-exposes midtones so far into the ACES shoulder (1.42 instead of 1.6), stacks fewer contrast curves, uses a lighter split-tone, a much weaker vignette, and less film grain. The result is punchier midtones and less milky haze in the sky and on sunlit streets, with a slight shadow lift so dark surfaces keep texture.
+- **Haze only in the distance:** Scene fog is thinner, and the height-aware haze pass now fades in past about 80–280 m, so near and midground stay contrasty. Aerial perspective is reserved for the horizon and far ridges.
+- **Tighter bloom:** Higher threshold, lower strength and a smaller radius, so only bright highlights glow instead of smearing midtones.
+- **Crisper textures and shadows:** Anisotropic filtering uses the GPU's max (up to 16, including Apple Silicon; it was capped at 8 on Macs, and some props/trees/foliage were stuck at 4 or 8). A missed `normalBias` assignment in the quality preset is restored, and contact shadows use a tighter PCF radius.
+- **Auto resolution starts sharper:** On a Retina Mac, Auto no longer starts at 1x and climbs slowly; it starts around 1.25x and can still drop if frames run long, so the first impression is sharper while the 120 Hz target on Sharp/Auto is preserved.
+
+Aircraft, terrain shaders, and buildings are unchanged and come next (Layer 2 and Layer 3). Distant island ground can still fall to black from the air; that is a terrain-lighting issue for Layer 3, not this pass.
+
 ## 1.9.0 — playtest glitch sweep
 
 Sam played 1.8.0 and did not notice the changes; interiors, stairs and the 3D trees still looked wrong. A start-to-finish playtest on the box confirmed he was already on the real 1.8.0 build — the upgrades were too subtle, and several glitches were still obvious.

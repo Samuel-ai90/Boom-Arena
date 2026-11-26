@@ -686,6 +686,8 @@ const MAX_PR = Math.min(devicePixelRatio, EXTREME ? PR_CAP : HIGH ? Math.min(1.5
 let targetFps = 60;
 // at Retina density 2x MSAA looks the same as 4x and is several ms cheaper on Apple GPUs
 const msaaFor = pr => pr >= 1.75 ? 2 : 4;
+// Contrast-adaptive sharpen: a little even at Retina, where MSAA + the post chain still soften edges.
+const sharpFor = pr => pr >= 1.75 ? (EXTREME ? .14 : .1) : pr >= 1.25 ? (EXTREME ? .2 : .16) : (EXTREME ? .28 : .22);
 let pixelRatio = MAX_PR;
 renderer.setPixelRatio(pixelRatio);
 renderer.setSize(innerWidth, innerHeight);
@@ -696,7 +698,7 @@ if (HIGH) { renderer.outputEncoding = THREE.LinearEncoding; renderer.toneMapping
 else { renderer.outputEncoding = THREE.sRGBEncoding; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05; }
 document.body.prepend(renderer.domElement);
 const BOOT = { t0: performance.now(), marks: [] }, bootMark = n => BOOT.marks.push([n, Math.round(performance.now() - BOOT.t0)]);
-const MAXANISO = Math.min(renderer.capabilities.getMaxAnisotropy(), IS_APPLE_GPU ? 8 : 16);
+const MAXANISO = Math.min(renderer.capabilities.getMaxAnisotropy(), 16);
 // Texture quality (separate from the graphics preset). Low/Medium: the bundled 1K maps (Low = colour only).
 // High / Ultra: 2K photoscanned Poly Haven maps, streamed in after start and kept in the browser cache.
 const GPU_NAME = (() => { try { const g = renderer.getContext(), e = g.getExtension('WEBGL_debug_renderer_info'); return e ? String(g.getParameter(e.UNMASKED_RENDERER_WEBGL)) : ''; } catch (e) { return ''; } })();
@@ -826,7 +828,7 @@ class HazePass extends THREE.Pass {
   this.needsSwap = false; this.on = false; this.scale = .5;
   this.rt = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false, stencilBuffer: false });
   this.mat = new THREE.ShaderMaterial({ uniforms: { tDepth: { value: depthTex }, projInv: { value: new THREE.Matrix4() }, camWorld: { value: new THREE.Matrix4() }, sunDir: { value: SUN_DIR },
-      dens: { value: MAPDEF.fog[1]*.45 }, hFall: { value: .04 }, groundY: { value: 0 } },
+      dens: { value: MAPDEF.fog[1]*.32 }, hFall: { value: .05 }, groundY: { value: 0 } },
     vertexShader: POST_VS, depthTest: false, depthWrite: false,
     fragmentShader: `uniform sampler2D tDepth; uniform mat4 projInv, camWorld; uniform vec3 sunDir; uniform float dens, hFall, groundY; varying vec2 vUv;
       void main(){
@@ -836,7 +838,7 @@ class HazePass extends THREE.Pass {
         // optical depth through air whose density falls off exponentially with height above the ground
         float y0=max(camWorld[3].y-groundY,0.), k=hFall*wd.y*dist;
         float od=dens*exp(-hFall*y0)*dist*(abs(k)>1e-3 ? (1.-exp(-k))/k : 1.);
-        float haze=1.-exp(-od);
+        float haze=(1.-exp(-od))*smoothstep(80., 280., dist);   // near and midground stay clear; haze is for the horizon and far ridges
         float mie=pow(max(dot(wd,sunDir),0.),6.);   // forward scattering: air glows toward the sun
         gl_FragColor=vec4(haze,mie,0.,1.);
       }` });
@@ -853,7 +855,7 @@ class HazePass extends THREE.Pass {
 }
 const FinalShader = {
   uniforms: { tDiffuse:{value:null}, tAO:{value:null}, aoK:{value:0}, exposure:{value:1.08}, hurt:{value:0}, time:{value:0}, texel:{value:new THREE.Vector2(1/1920, 1/1080)},
-    sunUv:{value:new THREE.Vector2(.5, .5)}, flare:{value:0}, ads:{value:0}, sharp:{value:EXTREME ? .2 : .15}, grain:{value:EXTREME ? .008 : .005}, sat:{value:MAPDEF.br ? 1 : 1.04}, split:{value:1},
+    sunUv:{value:new THREE.Vector2(.5, .5)}, flare:{value:0}, ads:{value:0}, sharp:{value:sharpFor(pixelRatio)}, grain:{value:EXTREME ? .004 : .003}, sat:{value:MAPDEF.br ? 1.02 : 1.04}, split:{value:1},
     tRays:{value:null}, raysK:{value:0}, tBloom:{value:null}, bloomK:{value:0}, tMask:{value:null}, blurVec:{value:new THREE.Vector2()},
     tHaze:{value:null}, hazeK:{value:0}, hazeCol:{value:new THREE.Color()}, sunHaze:{value:new THREE.Color()} },
   vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
@@ -880,11 +882,13 @@ const FinalShader = {
         for (int i=0;i<6;i++) acc+=texture2D(tDiffuse,vUv+blurVec*(float(i)/5.-.5)).rgb;
         c=mix(acc/7.,c,gun);
       }
-      // contrast-adaptive-ish sharpen (off at Retina density, where it isn't visible)
+      // contrast-adaptive sharpen, clamped to the local neighbourhood so edges stay crisp without halos
       if (sharp>.001) {
-        vec3 nb=texture2D(tDiffuse,vUv+vec2(texel.x,0.)).rgb+texture2D(tDiffuse,vUv-vec2(texel.x,0.)).rgb
-               +texture2D(tDiffuse,vUv+vec2(0.,texel.y)).rgb+texture2D(tDiffuse,vUv-vec2(0.,texel.y)).rgb;
-        c=max(c+(c-nb*.25)*sharp,0.);
+        vec3 px=texture2D(tDiffuse,vUv+vec2(texel.x,0.)).rgb, nx=texture2D(tDiffuse,vUv-vec2(texel.x,0.)).rgb;
+        vec3 py=texture2D(tDiffuse,vUv+vec2(0.,texel.y)).rgb, ny=texture2D(tDiffuse,vUv-vec2(0.,texel.y)).rgb;
+        vec3 nb=px+nx+py+ny;
+        vec3 lo=min(c,min(min(px,nx),min(py,ny))), hi=max(c,max(max(px,nx),max(py,ny)));
+        c=clamp(c+(c-nb*.25)*sharp, lo-.03, hi+.03);
       }
       // aim-down-sights: soften the edges of the view
       float k=max(smoothstep(.06,.3,r2)*.5, gun*smoothstep(.004,.05,r2))*ads;   // ADS depth of field: near gun body soft, sight + target sharp
@@ -898,8 +902,8 @@ const FinalShader = {
       if (hazeK>.001) {
         vec2 hz=texture2D(tHaze,vUv).rg; float h=hz.r*hazeK*clamp(sceneA,0.,1.)*(1.-gun);
         float L0=dot(c,vec3(.2126,.7152,.0722));
-        c=mix(c,vec3(L0),h*.45);
-        c=mix(c,hazeCol+sunHaze*hz.g,h*.82);
+        c=mix(c,vec3(L0),h*.32);
+        c=mix(c,hazeCol+sunHaze*hz.g,h*.7);
       }
       // sunbeams and bloom glow, computed small and added here
       if (raysK>.001) c+=texture2D(tRays,vUv).r*raysK*(1.-gun)*vec3(1.,.8,.58);
@@ -914,19 +918,20 @@ const FinalShader = {
         c+=vec3(1.,.72,.45)*exp(-abs(vUv.y-sunUv.y)*160.)*exp(-abs(vUv.x-sunUv.x)*2.4)*.06*flare;
         c=mix(c,c0,gun*.75);
       }
-      // soft shoulder before the curve: sunlit walls roll off instead of clipping, so targets in front of them stay readable
-      float pk=max(c.r,max(c.g,c.b)); c*=(1.+pk*.06)/(1.+pk*.16);
-      c=aces(c*exposure*1.6);
+      // mild highlight compression, then ACES. 1.42 (was 1.6) keeps midtones out of the shoulder so the image stays punchy, not milky
+      float pk=max(c.r,max(c.g,c.b)); c*=(1.+pk*.04)/(1.+pk*.12);
+      c=aces(c*exposure*1.42);
       c=pow(c,vec3(1./2.2));
       float l=dot(c,vec3(.2126,.7152,.0722));
+      // lift the toe a hair so dark ground and shaded walls keep texture, then a single S-curve for contrast
+      c=mix(c,max(c,c*.82+vec3(.025)),.35*(1.-smoothstep(.0,.22,l)));
       c=mix(vec3(l),c,sat-hurt*.7);
-      c*=vec3(1.01,1.0,.985);
-      c=mix(c,c*c*(3.-2.*c),.12);
-      // the island's grade: a touch of cool in the shadows and warmth in the light, like a real camera's film look
-      if (split>.5) { c+=vec3(-.012,.0,.018)*(1.-l)+vec3(.018,.006,-.014)*l; c=mix(c,smoothstep(0.,1.,c),.18); }
-      c*=1.-r2*.75;
+      c*=vec3(1.006,1.0,.992);
+      c=mix(c,smoothstep(0.,1.,c),.16);
+      if (split>.5) { c+=vec3(-.006,.0,.01)*(1.-l)+vec3(.01,.003,-.008)*l; }
+      c*=1.-r2*.26;
       c=mix(c,vec3(.55,0.,0.),smoothstep(.1,.5,r2)*hurt*.85);
-      c+=(hash(vUv*vec2(1234.,987.)+time)-.5)*(grain*(1.-l*.7)+1./180.);
+      c+=(hash(vUv*vec2(1234.,987.)+time)-.5)*(grain*(1.-l*.7)+1./255.);
       gl_FragColor=vec4(c,1.);
     }`,
 };
@@ -954,7 +959,7 @@ if (HIGH) {
   raysPass = new RaysPass();
   composer.addPass(raysPass);
   finalPass.uniforms.tRays.value = raysPass.rtB.texture; finalPass.uniforms.tMask.value = raysPass.rtMask.texture;
-  bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), EXTREME ? .3 : .26, .45, 1.2);
+  bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), EXTREME ? .2 : .16, .32, 1.55);
   const bloomSize = bloomPass.setSize.bind(bloomPass);
   // the glow is soft, so it's computed at half the window's CSS size whatever the pixel ratio (Retina doesn't make it 4x the work)
   bloomPass.setSize = (w, h) => { const d = 2*Math.max(1, pixelRatio); bloomSize(Math.max(2, Math.round(w/d)), Math.max(2, Math.round(h/d))); };
@@ -2288,7 +2293,7 @@ function loadRealProps() {
   const loader = new THREE.GLTFLoader(), _v = new THREE.Vector3(), col = new THREE.Color(), failed = new Set();
   return Promise.all(kinds.map(kind => new Promise(res => loader.load(PROP[kind].file, gl => {
     const parts = []; gl.scene.updateMatrixWorld(true);
-    gl.scene.traverse(o => { if (o.isMesh) { o.geometry.applyMatrix4(o.matrixWorld); parts.push(o); for (const k of ['map', 'normalMap', 'roughnessMap']) if (o.material[k]) o.material[k].anisotropy = Math.min(8, MAXANISO); o.material.envMapIntensity = .6; if (PROP[kind].solid !== false) o.material.side = THREE.FrontSide; } });
+    gl.scene.traverse(o => { if (o.isMesh) { o.geometry.applyMatrix4(o.matrixWorld); parts.push(o); for (const k of ['map', 'normalMap', 'roughnessMap']) if (o.material[k]) o.material[k].anisotropy = MAXANISO; o.material.envMapIntensity = .6; if (PROP[kind].solid !== false) o.material.side = THREE.FrontSide; } });
     // (cells from where each one ended up: the island moves its areas after they're built)
     const cells = new Map(); for (const sp of PROP_SPOTS[kind]) { _v.setFromMatrixPosition(sp.m); const c = Math.floor(_v.x/PROP_CELL) + ',' + Math.floor(_v.z/PROP_CELL); if (!cells.has(c)) cells.set(c, []); cells.get(c).push(sp); }
     let n = 0;
@@ -3274,7 +3279,7 @@ if (MAPDEF.trees || MAPDEF.rocks) {
       const tint = lin(MAPDEF.ground === 'sand' ? 0xd8b48c : 0xd2cec6), oo = new THREE.Object3D(), made = [], _v3a = new THREE.Vector3();
       ms.forEach((m, k) => {
         const geo = m.geometry; geo.computeBoundingBox(); const bb = geo.boundingBox, rx = Math.max(-bb.min.x, bb.max.x, -bb.min.z, bb.max.z), ry = bb.max.y;
-        const mat = m.material; mat.color.copy(tint); mat.envMapIntensity = .5; for (const t of ['map', 'normalMap', 'roughnessMap']) if (mat[t]) mat[t].anisotropy = Math.min(8, MAXANISO);
+        const mat = m.material; mat.color.copy(tint); mat.envMapIntensity = .5; for (const t of ['map', 'normalMap', 'roughnessMap']) if (mat[t]) mat[t].anisotropy = MAXANISO;
         for (let q = 0; q < 4; q++) {   // one mesh per quarter of the ring around the arena, each with its own bounds, so the far side is culled
           const list = rockAt.filter((r, i) => i % ms.length === k && (r[0] >= 0 ? 1 : 0) + (r[2] >= 0 ? 2 : 0) === q); if (!list.length) continue;
           const g2 = new THREE.BufferGeometry(); for (const n in geo.attributes) g2.setAttribute(n, geo.attributes[n]); g2.setIndex(geo.index);
@@ -10143,7 +10148,7 @@ function detectRefresh() {
 }
 function applyPixelRatio() {
   renderer.setPixelRatio(pixelRatio); renderer.setSize(innerWidth, innerHeight);
-  if (finalPass) finalPass.uniforms.sharp.value = pixelRatio >= 1.4 ? 0 : EXTREME ? .2 : .15;   // a light sharpen below Retina density
+  if (finalPass) finalPass.uniforms.sharp.value = sharpFor(pixelRatio);
   if (composer) {
     for (const rt of [composer.renderTarget1, composer.renderTarget2]) if (rt.samples !== undefined && rt.samples !== msaaFor(pixelRatio)) { rt.samples = msaaFor(pixelRatio); rt.dispose(); }
     composer.setPixelRatio(pixelRatio); composer.setSize(innerWidth, innerHeight);
@@ -10158,7 +10163,7 @@ const PR1 = Math.min(1, MAX_PR), PR_MID = Math.max(PR1, Math.min(MAX_PR, 1.5));
 // rate (down fast when frames run long, back up slowly when there's headroom), before it ever drops a graphics preset.
 // Auto on a Retina Mac starts at 1x (less than half the pixels of the old 1.5x start) and climbs only if the GPU keeps up.
 const DRS = { on: S.renderScale === undefined || S.renderScale === 'auto', k: 1, good: 0, lastUp: 0, minPr: .85 };
-if (DRS.on && IS_APPLE_GPU && devicePixelRatio > 1.5 && MAX_PR > 1) DRS.k = 1/MAX_PR;
+if (DRS.on && IS_APPLE_GPU && devicePixelRatio > 1.5 && MAX_PR > 1) DRS.k = Math.min(1, 1.25/MAX_PR);
 const drsPr = pr => DRS.on ? Math.max(Math.min(pr, DRS.minPr), pr*DRS.k) : pr;
 const PRESETS = (() => {
   const all = [
@@ -10206,12 +10211,13 @@ function applyPreset(i) {
   if (hazePass) hazePass.on = !!P.post;
   // with the post chain on, the height-aware haze pass carries the distance look, so the flat scene fog is thinned and
   // the middle distance stays clear and contrasty; without it the classic fog does the whole job
-  scene.fog.density = MAPDEF.fog[1]*(QUALITY === 'mobile' ? 1 : P.post ? .45 : 1.12);
+  scene.fog.density = MAPDEF.fog[1]*(QUALITY === 'mobile' ? 1 : P.post ? .28 : .7);
   if (typeof BR !== 'undefined' && BR && BR.baseFog !== undefined) BR.baseFog = scene.fog.density;
-  if (finalPass) finalPass.uniforms.sharp.value = pixelRatio >= 1.4 ? 0 : EXTREME ? .2 : .15;
+  if (finalPass) finalPass.uniforms.sharp.value = sharpFor(pixelRatio);
   if (sun.shadow.mapSize.x !== P.shadow) { sun.shadow.mapSize.set(P.shadow, P.shadow); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
   FX_LEVEL = P.post ? 2 : P.name === 'Fastest' || P.name === 'Mobile' ? 0 : 1;
-  sun.shadow.radius = P.post ? 1.2 : P.pcf ? 1.2 : 1;   // 1.4: crisp contact shadows sun.shadow.normalBias = P.shadow >= 4096 ? .02 : .035;
+  sun.shadow.radius = P.post ? 1 : P.pcf ? 1 : 1;
+  sun.shadow.normalBias = P.shadow >= 4096 ? .02 : .035;
   shadowEvery = P.every; renderer.shadowMap.autoUpdate = P.every === 1; renderer.shadowMap.needsUpdate = true;
 
   if (grassMesh) { grassMesh.count = Math.round(grassMax * P.grass); grassFar.value = 20 + 10*P.grass; }
@@ -10220,6 +10226,12 @@ function applyPreset(i) {
   if (grassClump) grassClump.count = Math.round(grassClumpMax * P.grass);
   for (const c of grassClumpCells) c.count = Math.round(c.userData.max * P.grass);
   for (const L of plantLods) if (L.first) { L.limit = Math.round(L.max * P.grass); PLOD.dirty = true; }
+  if (!applyPreset._aniso) {   // once: give every world/gun texture the max anisotropic filter this GPU supports
+    const seen = new Set();
+    const bump = t => { if (t && !seen.has(t)) { seen.add(t); if ((t.anisotropy || 0) < MAXANISO) { t.anisotropy = MAXANISO; t.needsUpdate = true; } } };
+    const walk = root => root.traverse(o => { for (const m of [].concat(o.material || [])) if (m) for (const k of ['map','normalMap','roughnessMap','metalnessMap','aoMap','bumpMap','emissiveMap']) bump(m[k]); });
+    walk(scene); walk(vmScene); applyPreset._aniso = true;
+  }
   const oct = P.post ? (EXTREME ? 6 : 5) : 4;   // fixed per side, so stepping presets never recompiles the sky
   if (skyMat.defines.CLOUD_OCT !== oct) { skyMat.defines.CLOUD_OCT = oct; skyMat.needsUpdate = true; }
 }
