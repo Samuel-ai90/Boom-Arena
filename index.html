@@ -2117,7 +2117,11 @@ async function furnishInteriors() {
   const light = QUALITY === 'low' || QUALITY === 'mobile';
   if (INTERIOR_SPOTS.length < 8) {   // maps without building(): find corners under a roof (sheds, towers, decks)
     const B = boxes.filter(b => b.maxY - b.minY > .2), gx0 = Math.min(...B.map(b => b.minX)), gx1 = Math.max(...B.map(b => b.maxX)), gz0 = Math.min(...B.map(b => b.minZ)), gz1 = Math.max(...B.map(b => b.maxZ));
+    // On a kilometre-wide island this walk is every half-metre against every box (billions of tests) and
+    // never finishes, which leaves the game stuck on LOADING. Only small arenas need the fallback; the
+    // island's buildings already place their own furniture via decorateBuilding().
     const found = [], open = [];
+    if (B.length && B.length <= 4000 && (gx1 - gx0) * (gz1 - gz0) <= 120 * 120) {
     for (let x = gx0 + 1; x < gx1 - 1; x += .5) for (let z = gz0 + 1; z < gz1 - 1; z += .5) {
       let blocked = false, roof = false, wx = 0, wz = 0;
       for (const b of B) {
@@ -2131,6 +2135,7 @@ async function furnishInteriors() {
       }
       const L = roof ? found : open;
       if (!blocked && wx && wz && !L.some(p => Math.hypot(p.x - x, p.z - z) < (roof ? 3.5 : 7))) L.push({ x, z, y: .012, ry: Math.atan2(wx, wz) });
+    }
     }
     INTERIOR_SPOTS.push(...found.slice(0, 30), ...(found.length < 6 ? open.slice(0, 14) : []));   // open maps: wall corners
   }

@@ -1,5 +1,10 @@
 # Boom Arena release notes
 
+## 1.7.1 — loading screen hang
+
+- **Loading no longer hangs on Boom Island.** After the world was built, a leftover interior-prop scan walked every half-metre of the whole island against every collision box (tens of billions of tests) and never finished, so the game stayed on LOADING. That scan now only runs on the small arenas it was written for.
+
+
 ## 1.7 — one Battle Royale map, real props
 
 - **One map: Boom Island.** The separate small maps are gone; their best layouts are now areas on the island: **The Yard** (north), **Outpost** (east), **Container Depot** (south, the old Dockyard) and **Suburbia** (west), each on its own levelled pad with loot spots and supply boxes, alongside Central City, Westgate Mall, the towns, airfield and port. The game starts in Battle Royale (100 players with bots); the map and mode pickers only offer that. Online play is off for now (Battle Royale is bots only).
