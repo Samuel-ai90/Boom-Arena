@@ -1,5 +1,17 @@
 # Boom Arena release notes
 
+## 1.9.0 — playtest glitch sweep
+
+Sam played 1.8.0 and did not notice the changes; interiors, stairs and the 3D trees still looked wrong. A start-to-finish playtest on the box confirmed he was already on the real 1.8.0 build — the upgrades were too subtle, and several glitches were still obvious.
+
+- **Stairs:** Every stair run (hotels, houses, towers, exterior flights) now has closed stringers and a soffit, so you can no longer see through the steps. Windows that sat in the stair run are skipped, so a flight no longer punches through a window.
+- **Interior walls:** Exterior walls get a plaster liner on the inside, so rooms are painted plaster instead of outdoor clapboard or brick. All `building()` / `isleRoom` / `isleHouse` / `isleGenBuilding` types share this.
+- **Floors and foundations:** A concrete skirt buries each building 1.2 m so doors don't hang on a slope or over tall grass. The skirt stops at ground level so it does not cover the wood floor.
+- **Trees you actually notice:** Town and forest oaks no longer use the stylized Grab3D oak (it looked like the old puff-ball placeholders). Close trees use Poly Haven photogrammetry models (Small Tree 02, Island Tree 01, fir and pine). High-detail range is 95 m with a 420-tree cap per kind, to keep draw cost in check on an M1 Pro.
+- **Grass and ground:** Island terrain is lifted (lighter olive tint, weaker contact AO, an emissive fill so shade cannot fall to black) and grass cards are denser and more olive, so yards and woods don't read as bright blades on a black void.
+- **Ceiling lights:** A dark fixture frame around a warm, dimmer panel — no more raw white rectangles in the ceiling.
+- **Fresh installs always load:** HTML and JS are served `Cache-Control: no-store`. On a version bump the desktop app clears Electron's HTTP cache and leftover service-worker / CacheStorage (not your loadouts or settings) before the first load.
+
 ## 1.8.0 — interiors, drop-in audio, real trees
 
 Sam's notes after playing 1.7.1: glitched walls and stairs inside buildings, an annoying drop-in sound, and weak 3D renders (trees and building graphics).

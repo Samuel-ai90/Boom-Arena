@@ -560,8 +560,8 @@ function isleGrass() {
     for (const b of boxes) { if (b.coast) continue; const gy = isleH((b.minX + b.maxX)/2, (b.minZ + b.maxZ)/2); if (b.minY < gy + .5 && b.maxY > gy + .3) g.fillRect((b.minX + W0)*sc - 1, (b.minZ + W0)*sc - 1, (b.maxX - b.minX)*sc + 2, (b.maxZ - b.minZ)*sc + 2); }
   });
   const mask = T(c, 1, 1, false); mask.wrapS = mask.wrapT = THREE.ClampToEdgeWrapping; mask.flipY = false; isleGrassMask.tex = mask;
-  const W = 64, N = Math.round((EXTREME ? 9000 : HIGH ? 6000 : 2500));
-  const geo = new THREE.PlaneGeometry(.6, .42); geo.translate(0, .21, 0);
+  const W = 64, N = Math.round((EXTREME ? 12000 : HIGH ? 9000 : 2500));
+  const geo = new THREE.PlaneGeometry(.72, .5); geo.translate(0, .25, 0);
   const g2 = geo.clone(); g2.rotateY(Math.PI/2); const g3 = geo.clone(); g3.rotateY(Math.PI/4);
   const merged = mergeGeos([geo, g2, g3]);
   { const n = merged.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0); }
@@ -590,7 +590,7 @@ function isleGrass() {
   const im = new THREE.InstancedMesh(merged, mat, N), o = new THREE.Object3D(), col = new THREE.Color();
   for (let i = 0; i < N; i++) {
     o.position.set(rand(-W/2, W/2), 0, rand(-W/2, W/2)); o.rotation.y = rand(0, 6.28); o.scale.set(rand(.7, 1.4), rand(.6, 1.5), rand(.7, 1.4)); o.updateMatrix();
-    im.setMatrixAt(i, o.matrix); im.setColorAt(i, col.setHSL(rand(.2, .27), rand(.35, .6), rand(.55, .85)));
+    im.setMatrixAt(i, o.matrix); im.setColorAt(i, col.setHSL(rand(.18, .25), rand(.28, .45), rand(.38, .55)));
   }
   im.receiveShadow = true; im.frustumCulled = false; scene.add(im);
   return im;
@@ -1403,9 +1403,10 @@ function isleRockTex() {
 function isleLand() {
   const N = ISLE_T.N, O = ISLE_T.O, rockC = isleRockTex();
   const mat = stdMat(C.grass, 1, { roughness: .95, bumpScale: .04, normal: 1.1, rough: [1, -.1] });
+  mat.emissive = new THREE.Color(.2, .24, .1); mat.emissiveIntensity = 1;
   const scan = !!(window.BOOM_TEX && BOOM_TEX.leafy_grass);   // photo-scanned ground (textures.js) when it's there
   let sandTex = T_(C.sand), rockTex = T_(rockC), dirtTex = T_(C.sand), leafTex = dirtTex;
-  if (scan) { pbrApply(mat, 'leafy_grass', { tint: 0x9aa36c }); sandTex = pbrTex('coast_sand_01', 'd', 1); rockTex = pbrTex('rock_face', 'd', 1); dirtTex = pbrTex('gravel_road', 'd', 1); leafTex = pbrTex('forest_leaves_02', 'd', 1); }
+  if (scan) { pbrApply(mat, 'leafy_grass', { tint: 0xc4cc88 }); sandTex = pbrTex('coast_sand_01', 'd', 1); rockTex = pbrTex('rock_face', 'd', 1); dirtTex = pbrTex('gravel_road', 'd', 1); leafTex = pbrTex('forest_leaves_02', 'd', 1); }
   function T_(c) { const t = T(c, 1); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; }
   const G = 256, LV = 4, morph = [[80, 116], [170, 244], [380, 500], [1e5, 1e5]];
   mat.onBeforeCompile = sh => {
@@ -1450,13 +1451,16 @@ function isleLand() {
       vec3 rock = sRGBToLinear(texture2D(tRock, vWp.xz * .11)).rgb * vec3(.46, .42, .37);
       vec3 sand = sRGBToLinear(texture2D(tSand, vWp.xz * .17)).rgb * vec3(1.08, 1., .9);`}
       vec3 c = mix(g, dry, sp.r * ${scan ? '.22' : '.85'});
-      c *= .84 + .3 * sp.a;                                  // big soft patches so the grass never looks tiled
-      c = mix(c, dirt, sp.g);
+      c *= 1.08 + .16 * sp.a;                                 // soft patches, kept bright enough that dirt/forest never goes black
+      c = mix(c, dirt * vec3(1.15, 1.12, 1.05), sp.g * .7);
       c = mix(c, rock, sp.b);
       c = mix(c, sand * (coast < 0. ? .8 : 1.), smoothstep(0., 1., sandK));
-      c *= 1. - texture2D(tAO, tuv).a * .75;                  // contact shadows around buildings and props
+      c *= 1. - texture2D(tAO, tuv).a * .28;                  // light contact shadows; 0.75 made yards and forests look black
+      c *= 1.12;                                              // lift the whole island so it reads in sunlight and from the drop plane
       diffuseColor.rgb = c;`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, .8, sp.b);');
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, .8, sp.b);')
+      .replace('#include <lights_fragment_end>', 'reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(.55, .6, .42);\n#include <lights_fragment_end>')
+      .replace('#include <output_fragment>', 'outgoingLight = max(outgoingLight, diffuseColor.rgb * vec3(.32, .36, .22));\n#include <output_fragment>');
   };
   mat.customProgramCacheKey = () => 'isleClip';
   const meshes = [];
@@ -1721,7 +1725,7 @@ function isleForest() {
       o.matrix.toArray(mats, i*16); col.setRGB(rand(.86, 1.08), rand(.92, 1.08), rand(.8, 1.05)).toArray(cols, i*3);
       if (!mine[i][4]) { const r = (type === 'pine' ? .5 : type === 'birch' ? .32 : .6)*s; solid(x, z, r, r, 4*s, 'wood', false, gy - .2); }
     });
-    const L = isleLodSet(mine, mats, cols, hi.canopy, lo.canopy, type === 'pine' ? needleMat : leafMat, hi.trunk, lo.trunk, barkMat, 110, 700);
+    const L = isleLodSet(mine, mats, cols, hi.canopy, lo.canopy, type === 'pine' ? needleMat : leafMat, hi.trunk, lo.trunk, barkMat, 95, 420);
     L.type = type; lod.push(L); treeLod.push(L);
   });
   ISLE.trees = spots;
@@ -1782,8 +1786,10 @@ function isleForest() {
 function isleScanTrees(lod) {
   if (typeof boomHas !== 'function' || typeof THREE === 'undefined' || !THREE.GLTFLoader) return;
   const FILES = {
-    oak:   ['props/real_oak.glb',   'props/real_oak_lod.glb',   'props/real_tree_a.glb', 'props/real_tree_a_lod.glb'],
-    pine:  ['props/real_fir.glb',   'props/real_fir_lod.glb',   'props/real_pine.glb',  'props/real_pine_lod.glb'],
+    // Prefer Poly Haven photogrammetry trees up close. Grab3D oak is stylized and looked like the
+    // old puff-ball placeholders, which is why 1.8's swap was easy to miss in town and on the hills.
+    oak:   ['props/real_tree_a.glb', 'props/real_tree_a_lod.glb', 'props/real_tree_b.glb', 'props/real_tree_b_lod.glb'],
+    pine:  ['props/real_fir.glb',    'props/real_fir_lod.glb',    'props/real_pine.glb',  'props/real_pine_lod.glb'],
     birch: ['props/real_tree_b.glb', 'props/real_tree_b_lod.glb', 'props/real_tree_a.glb', 'props/real_tree_a_lod.glb'],
   };
   const cache = {};
@@ -2070,7 +2076,7 @@ function dmMats() {
   DM.plinth = std(0x6b6a66, { roughness: .95 }); DM.gutter = std(0xd9d7d0, { roughness: .5, metalness: .3 }); DM.metal = std(0x9aa0a6, { roughness: .45, metalness: .6 });
   DM.shutter = [std(0x2f4f3a), std(0x2a3a55), std(0x5a2b25), std(0x3a3a3a), std(0xe8e4dc)];
   DM.door = [std(0x6b4a30), std(0x2f3b4a), std(0x7a2a24), std(0x3d5a3a)];
-  DM.ceil = std(0xf1efe9, { roughness: .95 }); DM.base = std(0x4a3d33); DM.light = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 3.0, 2.6) });
+  DM.ceil = std(0xf1efe9, { roughness: .95 }); DM.base = std(0x4a3d33); DM.light = new THREE.MeshStandardMaterial({ color: 0xfff1d6, emissive: new THREE.Color(1.05, .95, .75), roughness: .45, metalness: 0 }); DM.fixture = std(0x3a3a3c, { roughness: .55, metalness: .3 });
   DM.fabric = [std(0x6d7d8c), std(0x8a5a44), std(0x4f6a4a), std(0x7a6f8f), std(0xa8957a)];
   DM.wood = std(0x8a6644, { roughness: .7 }); DM.woodDark = std(0x4f3a2a, { roughness: .7 }); DM.white = std(0xe9e7e2, { roughness: .6 }); DM.black = std(0x222326, { roughness: .5 });
   DM.steel = std(0x7d848c, { roughness: .4, metalness: .7 }); DM.olive = std(0x55603d, { roughness: .7 }); DM.cardboard = std(0xb08a5a, { roughness: .95 });
@@ -2247,7 +2253,11 @@ function furnish(o) {
     // that used to sit 1 cm under the roof slab and z-fight when you looked up).
     const ceilY = (f + 1)*fh - .25 - .05;
     const nl = Math.max(1, Math.round(w*d/30));
-    for (let k = 0; k < nl; k++) { const lx = cx + ((k + .5)/nl*2 - 1)*hw*.8; dmBox(.6, .04, .6, DM.light, lx, ceilY, cz, false); }
+    for (let k = 0; k < nl; k++) {
+      const lx = cx + ((k + .5)/nl*2 - 1)*hw*.8;
+      dmBox(.62, .05, .62, DM.fixture, lx, ceilY + .03, cz, false);
+      dmBox(.5, .03, .5, DM.light, lx, ceilY - .01, cz, false);
+    }
     for (const [ax, c, L] of [['x', Z(-hd + .02), w - 2*t], ['x', Z(hd - .02), w - 2*t], ['z', X(-hw + .02), d - 2*t], ['z', X(hw - .02), d - 2*t]])
       axisBox(ax, ax === 'x' ? cx : cz, y + .07, c, L, .14, .03, DM.base, false);
     // furniture backed against the walls
@@ -2283,7 +2293,7 @@ function furnish(o) {
 const ISLE_CULL = { list: [], k: 0 };
 function isleCullSetup() {
   const cat = new Map(), put = (d, ...ms) => { for (const m of ms.flat()) if (m && m.isMaterial) cat.set(m, d); };
-  put(70, DM.fabric, DM.white, DM.black, DM.steel, DM.wood, DM.woodDark, DM.cardboard, DM.olive, DM.blanket, DM.mattress, DM.screen, DM.ceil, DM.base, DM.light, DM.door);
+  put(70, DM.fabric, DM.white, DM.black, DM.steel, DM.wood, DM.woodDark, DM.cardboard, DM.olive, DM.blanket, DM.mattress, DM.screen, DM.ceil, DM.base, DM.light, DM.fixture, DM.door);
   put(230, DM.gutter, DM.plinth, DM.shutter, DM.awning, DM.metal, MAT.paintY, MAT.paintW, MAT.lampOn, MAT.carPaint, MAT.tire, MAT.chrome, MAT.headlight, MAT.taillight, MAT.crate, MAT.fence,
     MAT.grate, MAT.sandbag, MI.plank, MI.hay, MI.hedge, MI.pool, MAT.water, MAT.trim, MAT.redLight, MAT.hazard, MAT.pipe);
   const sph = new THREE.Sphere();

@@ -121,7 +121,7 @@ const server = http.createServer((req, res) => {
   // plus, for a page opened as localhost on the hosting computer, the Wi-Fi address its invite links should point friends to
   if (url === '/config.js') {
     const lan = DEV && !process.env.HOST && fromThisMac(req) ? lanIps().map(ip => `${ip}:${server.address().port}`) : [];
-    res.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-cache' });
+    res.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store, no-cache, must-revalidate' });
     return res.end(`window.BOOM_ONLINE = ${JSON.stringify(String(process.env.BOOM_ONLINE_URL || '').trim())};\nwindow.BOOM_HAS = ${JSON.stringify(optionalFiles())};\nwindow.BOOM_LAN = ${JSON.stringify(lan)};`);
   }
   if (url === '/status') {
@@ -132,9 +132,11 @@ const server = http.createServer((req, res) => {
   if (!name || !fs.existsSync(path.join(ROOT, name))) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Not found'); }
   let f;
   try { f = loadFile(name); } catch (e) { res.writeHead(500); return res.end(); }
-  if (req.headers['if-none-match'] === f.etag) { res.writeHead(304, { ETag: f.etag }); return res.end(); }
+  const isCode = /\.(html|js|webmanifest)$/.test(name);
+  const cc = isCode ? 'no-store, no-cache, must-revalidate' : 'no-cache';
+  if (!isCode && req.headers['if-none-match'] === f.etag) { res.writeHead(304, { ETag: f.etag, 'Cache-Control': cc }); return res.end(); }
   const gzip = /\bgzip\b/.test(req.headers['accept-encoding'] || '') && !/\.(png|jpg|webp|woff2)$/.test(name), body = gzip ? f.gz : f.data;   // (images and fonts are already compressed)
-  res.writeHead(200, { 'Content-Type': f.type, 'Content-Length': body.length, ETag: f.etag, 'Cache-Control': 'no-cache', Vary: 'Accept-Encoding', ...(gzip ? { 'Content-Encoding': 'gzip' } : {}) });
+  res.writeHead(200, { 'Content-Type': f.type, 'Content-Length': body.length, ETag: f.etag, 'Cache-Control': cc, Vary: 'Accept-Encoding', ...(gzip ? { 'Content-Encoding': 'gzip' } : {}) });
   res.end(req.method === 'HEAD' ? undefined : body);
 });
 

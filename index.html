@@ -1990,6 +1990,7 @@ function wallLine(axis, a, b, c, y0, H, t, ops, mat, o = {}) {
   ops = ops.slice().sort((p, q) => p.at - q.at);
   const piece = (s, e, yb, yt) => {
     if (e - s < .02 || yt - yb < .02) return;
+    if (o.visual) { axisBox(axis, (s + e)/2, y0 + (yb + yt)/2, c, e - s, yt - yb, t, mat, false); return; }
     axisBlock(axis, (s + e)/2, y0 + yb, c, e - s, yt - yb, t, mat, o.surface || 'wood', o);
   };
   let cur = a;
@@ -2024,18 +2025,31 @@ function rectMinus(R, H) {
 // Visuals are separate treads + risers (not a solid stacked prism). Collision is a slightly shorter solid
 // so the last tread never sits coplanar with the landing slab (that caused z-fighting / "glitched" stairs).
 function stairRun(sx, sz, axis, dir, width, y0, rise, mat = MAT.wfloor) {
-  const n = Math.max(2, Math.round(rise / .2)), h = rise / n, run = .3, TH = .05, RS = .035;
+  const n = Math.max(2, Math.round(rise / .2)), h = rise / n, run = .3, TH = .05, RS = .045, ST = .05;
+  const len = n * run, mid = (axis === 'x' ? sx : sz) + dir * len / 2;
   for (let i = 0; i < n; i++) {
     const along = (i + .5) * run * dir;
     const x = axis === 'x' ? sx + along : sx, z = axis === 'z' ? sz + along : sz;
     const top = y0 + (i + 1) * h, visTop = i === n - 1 ? top - .02 : top;
     solid(x, z, axis === 'x' ? run : width, axis === 'z' ? run : width, Math.max(.1, visTop - y0), 'wood', false, y0);
-    mesh(new THREE.BoxGeometry(axis === 'x' ? run + .02 : width, TH, axis === 'z' ? run + .02 : width), mat, x, visTop - TH/2, z);
+    mesh(new THREE.BoxGeometry(axis === 'x' ? run + .04 : width, TH, axis === 'z' ? run + .04 : width), mat, x, visTop - TH/2, z);
     const rAlong = (axis === 'x' ? sx : sz) + i * run * dir + dir * (RS/2);
-    const rH = Math.max(.04, (i === 0 ? h : h) - (i === n - 1 ? .02 : 0) - .002);
+    const rH = Math.max(.04, h - (i === n - 1 ? .02 : 0) - .002);
     mesh(new THREE.BoxGeometry(axis === 'x' ? RS : width, rH, axis === 'z' ? RS : width), mat, axis === 'x' ? rAlong : sx, y0 + i*h + rH/2, axis === 'z' ? rAlong : sz);
+    // closed stringer on each side so you cannot see through the flight
+    for (const side of [-1, 1]) {
+      const off = (width / 2 + ST / 2 - .005) * side;
+      const sx_ = axis === 'x' ? x : sx + off, sz_ = axis === 'z' ? z : sz + off;
+      const sH = visTop - y0;
+      mesh(new THREE.BoxGeometry(axis === 'x' ? run + .04 : ST, sH, axis === 'z' ? run + .04 : ST), mat, sx_, y0 + sH / 2, sz_);
+    }
   }
-  return { n, h, run, length: n*run };
+  // soffit under the flight (rotated to the stair pitch) so the underside is solid
+  const ang = Math.atan2(rise, len), hyp = Math.hypot(rise, len);
+  const soff = mesh(new THREE.BoxGeometry(axis === 'x' ? hyp : width - .04, .045, axis === 'z' ? hyp : width - .04), mat,
+    axis === 'x' ? mid : sx, y0 + rise / 2 - .08, axis === 'z' ? mid : sz);
+  if (axis === 'x') soff.rotation.z = -dir * ang; else soff.rotation.x = dir * ang;
+  return { n, h, run, length: len };
 }
 // Railing: thin vaultable barrier with posts and rails
 function railing(axis, a, b, c, y0, h = 1.0) {
@@ -2053,7 +2067,19 @@ function building(o) {
   const { cx, cz, w, d, floors = 1, fh = 3.1, t = .3, flip = false } = o, s = flip ? -1 : 1;
   const X = lx => cx + s*lx, Z = lz => cz + s*lz, hw = w/2, hd = d/2;
   const wo = { trim: o.trim, surface: o.surface || 'wood', tile: 2 };
-  const ops = (side, f, map) => (o.open[side] || []).filter(q => q[0] === f).map(q => opening(q[1], map(q[2])));
+  const intMat = o.int || MAT.plaster;
+  const stairHits = (side, at) => {
+    const st = o.stairs; if (!st || floors < 2) return false;
+    const nSt = Math.max(2, Math.round(fh / .2)), len = nSt * .3;
+    const a0 = (st.axis === 'x' ? st.lx : st.lz), a1 = a0 + len * st.dir;
+    const amin = Math.min(a0, a1) - .45, amax = Math.max(a0, a1) + .45;
+    const midC = st.axis === 'x' ? st.lz : st.lx, c0 = midC - st.width / 2, c1 = midC + st.width / 2;
+    const wallC = side === 'n' ? -hd : side === 's' ? hd : side === 'w' ? -hw : hw;
+    const alongWall = (side === 'n' || side === 's') ? (st.axis === 'x') : (st.axis === 'z');
+    if (alongWall) return Math.min(Math.abs(c0 - wallC), Math.abs(c1 - wallC)) < 1.25 && at > amin && at < amax;
+    return at > c0 - .85 && at < c1 + .85 && wallC > amin && wallC < amax;
+  };
+  const ops = (side, f, map) => (o.open[side] || []).filter(q => q[0] === f && !(opening(q[1]).bottom > .15 && stairHits(side, q[2]))).map(q => opening(q[1], map(q[2])));
   // Walls stop at the underside of the next floor / roof slab so they never overlap it (z-fighting on
   // interior wall/floor junctions and looking up at the ceiling).
   const SLAB = .25, wallH = fh - SLAB;
@@ -2063,11 +2089,19 @@ function building(o) {
     wallLine('x', X(-hw), X(hw), Z(hd - t/2), y0, wallH, t, ops('s', f, X), o.ext, wo);
     wallLine('z', Z(-hd + t), Z(hd - t), X(-hw + t/2), y0, wallH, t, ops('w', f, Z), o.ext, wo);
     wallLine('z', Z(-hd + t), Z(hd - t), X(hw - t/2), y0, wallH, t, ops('e', f, Z), o.ext, wo);
+    // plaster liner on the inner face of exterior walls so rooms are not clad in outdoor siding
+    const lo = { visual: true };
+    wallLine('x', X(-hw + t), X(hw - t), Z(-hd + t + .02), y0, wallH, .045, ops('n', f, X), intMat, lo);
+    wallLine('x', X(-hw + t), X(hw - t), Z(hd - t - .02), y0, wallH, .045, ops('s', f, X), intMat, lo);
+    wallLine('z', Z(-hd + t), Z(hd - t), X(-hw + t + .02), y0, wallH, .045, ops('w', f, Z), intMat, lo);
+    wallLine('z', Z(-hd + t), Z(hd - t), X(hw - t - .02), y0, wallH, .045, ops('e', f, Z), intMat, lo);
     for (const [ax, a, b, c, iops] of (o.inner || [])) {
       const map = ax === 'x' ? X : Z, cmap = ax === 'x' ? Z : X;
       wallLine(ax, map(a), map(b), cmap(c), y0, wallH, .16, iops.filter(q => q[0] === f).map(q => opening(q[1], map(q[2]))), o.int || o.ext, { trim: o.trim, surface: 'wood', tile: 2 });
     }
   }
+  // foundation skirt: buries the footprint so sloped terrain / tall grass never shows a gap under the walls
+  block(cx, -1.2, cz, w + .22, 1.2, d + .22, (typeof MAT !== 'undefined' && MAT.concreteDark) || o.ext, 'concrete', { tile: 2 });
   const inner = { x0: -hw + t, x1: hw - t, z0: -hd + t, z1: hd - t };
   const toWorld = r => ({ x: (X(r.x0) + X(r.x1))/2, z: (Z(r.z0) + Z(r.z1))/2, w: Math.abs(r.x1 - r.x0), d: Math.abs(r.z1 - r.z0) });
   // ground floor surface (visual only)

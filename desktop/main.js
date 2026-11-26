@@ -123,12 +123,23 @@ else {
         app.quit();
       });
     }
+    // After a version bump, drop Electron's HTTP cache and any leftover service-worker / CacheStorage
+    // from older web-install builds so the packaged files always load immediately. localStorage (loadouts,
+    // settings) is left alone.
+    const ver = (() => { try { return require(path.join(__dirname, '..', 'package.json')).version; } catch (e) { return ''; } })();
+    const stampFile = path.join(app.getPath('userData'), 'boom-loaded-version');
+    let prev = ''; try { prev = fs.readFileSync(stampFile, 'utf8').trim(); } catch (e) {}
+    if (prev !== ver) {
+      try { await win.webContents.session.clearCache(); } catch (e) {}
+      try { await win.webContents.session.clearStorageData({ storages: ['serviceworkers', 'cachestorage', 'shadercache'] }); } catch (e) {}
+      try { fs.writeFileSync(stampFile, ver); } catch (e) {}
+    }
     let imported = false;
     win.webContents.on('did-finish-load', async () => {
       if (imported) return; imported = true;
       if (await importSave(win)) win.webContents.reload();
     });
-    win.loadURL(base);
+    win.loadURL(base, { extraHeaders: 'Cache-Control: no-store\n' });
   });
   app.on('window-all-closed', () => app.quit());
 }
