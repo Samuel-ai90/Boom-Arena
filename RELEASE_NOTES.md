@@ -4,7 +4,7 @@
 
 - **One map: Boom Island.** The separate small maps are gone; their best layouts are now areas on the island: **The Yard** (north), **Outpost** (east), **Container Depot** (south, the old Dockyard) and **Suburbia** (west), each on its own levelled pad with loot spots and supply boxes, alongside Central City, Westgate Mall, the towns, airfield and port. The game starts in Battle Royale (100 players with bots); the map and mode pickers only offer that. Online play is off for now (Battle Royale is bots only).
 - **Real models instead of boxes:** photo-scanned Poly Haven props (CC0) on the island: street lamps, fire hydrants, street bins, covered cars, two kinds of jersey barrier, wooden and military crates, cardboard boxes, oil drums, fallen trunks and stumps in the woods, rock faces on the steep hills, and scanned boulders in place of the round placeholder rocks. Each is 0.6–5k triangles with 1K textures, drawn instanced (one draw call per model per 40 m cell, far cells hidden by distance, all in the cached shadows). Collision boxes match the models.
-- **Fewer draw calls:** the island's static buildings are merged in 96 m blocks (was 48 m), about 45% fewer draw calls in the towns.
+- **Fewer draw calls:** the island's static buildings are merged in 96 m blocks (was 48 m), 30–45% fewer draw calls in the towns.
 - **Less glare:** the coloured lens-flare blobs are gone; just a soft glow round the sun and a fainter streak.
 - **Outpost:** the derrick ladder's rungs no longer stick out past the mast (the floating yellow bars).
 
