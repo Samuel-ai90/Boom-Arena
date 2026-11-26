@@ -529,7 +529,8 @@
   const fillOn = () => !netAny();   // offline, three bots stand with you; online it's whoever joins
   // ---------------- online: the game's netcode (BoomNet in index.html) does the work, the lobby drives it ----------------
   const ns = () => window.BoomNet ? BoomNet.state() : null;
-  const onlineOn = () => store.get('boomOnline', '0') === '1';
+  const BR_ONLY = typeof ONE_MAP !== 'undefined' && ONE_MAP;   // 1.7: Battle Royale on the island is offline (bots) for now
+  const onlineOn = () => !BR_ONLY && store.get('boomOnline', '0') === '1';
   // (a paused offline match finishes offline: online starts from the next match)
   const offMatch = () => typeof started !== 'undefined' && started && !matchOver && typeof NET !== 'undefined' && !NET.on;
   const netWant = () => { const s = ns(); return !!(s && s.served && onlineOn()) && !offMatch(); };
@@ -754,7 +755,7 @@
   }
 
   // ---------------- hub panels ----------------
-  const MAPS = () => Object.entries(MAP_INFO).filter(([, m]) => !m.br);
+  const MAPS = () => Object.entries(MAP_INFO).filter(([, m]) => !m.poi && (typeof ONE_MAP !== 'undefined' && ONE_MAP || !m.br));
   const TIME_OPTS = [3, 5, 10], SCORE_OPTS = [10, 20, 30, 50];
   function scoreText() {
     if (MODE === 'wz') return 'Last one standing';
@@ -876,7 +877,7 @@
   }
   function pickMap(id) { if (id === MAP_ID) return sheet(null); store.set('boomMap', id); $('lbPlaySub').textContent = 'LOADING ARENA…'; fadeOut(() => location.reload()); }
   function modesSheet() {
-    sheet('Match type', `<div class="lb-cards" id="lbModes">${Object.entries(MODES).map(([id, m]) => `<button class="lb-card ${id === MODE ? 'on' : ''}" data-mode="${id}"><b>${ico(modeIco(id))}${m.name}</b><small>${m.desc}</small></button>`).join('')}</div>`);
+    sheet('Match type', `<div class="lb-cards" id="lbModes">${Object.entries(MODES).filter(([id]) => typeof ONE_MAP === 'undefined' || !ONE_MAP || id === MODE).map(([id, m]) => `<button class="lb-card ${id === MODE ? 'on' : ''}" data-mode="${id}"><b>${ico(modeIco(id))}${m.name}</b><small>${m.desc}</small></button>`).join('')}</div>`);
     $('lbModes').querySelectorAll('.lb-card').forEach(b => b.onclick = () => { const mb = document.querySelector(`#modes button[data-mode="${b.dataset.mode}"]`); if (mb) mb.click(); sheet(null); refresh(); });
     if (netWant()) $('lbSheet').insertAdjacentHTML('beforeend', '<p class="lb-note" style="margin-top:12px">Online runs Free-for-all, Team Deathmatch and Mini Warzone. The other team modes play as Team Deathmatch online, Gun Game as Free-for-all.</p>');
   }
@@ -925,6 +926,7 @@
   function onlineToggle() {
     const s = ns();
     if (s && (s.on || s.connecting || s.dropped)) { if (!s.on || confirm('Leave the online match?')) BoomNet.leave(); return; }
+    if (BR_ONLY) return toastMsg('BATTLE ROYALE IS OFFLINE FOR NOW', 'You drop in with 99 bots');
     if (!s || !s.served) return onlineSheet();
     if (offMatch()) return toastMsg('LEAVE THE MATCH TO PLAY ONLINE', 'Your offline match is still running');
     const on = !onlineOn(); store.set('boomOnline', on ? '1' : '0'); netErr = '';

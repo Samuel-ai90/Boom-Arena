@@ -586,7 +586,7 @@ const MAP_INFO = {
     hazards: [[-6, 0, 5, 9, 40], [6, 0, 5, 9, 40]],
     spawns: [[-18,-18],[18,-18],[-18,18],[18,18],[0,-19],[0,19],[-19,-8],[19,8]], spread: 1.2 },
   // the Battle Royale island (island.js): only ever played in Battle Royale
-  island: { name: 'Crestfall Island', desc: 'Battle Royale island, about a kilometre across: a city, towns, an airfield, a port and more, ringed by sea.', size: 512, ground: 'island', hills: 0, hdri: 'day',
+  island: { name: 'Boom Island', desc: 'Battle Royale island, about a kilometre across: a city, towns, an airfield, a port, the Yard, the Outpost, a container depot and Suburbia, ringed by sea.', size: 512, ground: 'island', hills: 0, hdri: 'day',
     sun: [-.5, .55, -.62], sky: [0x2b62b8, 0x86b6e6, 0xffe2bc, 0x6a6650], fog: [0xd2e0ea, .0012], sunCol: [0xfff0d8, 3.3], hemi: [0xb4d0ff, 0x5c5340],
     grass: 0, noGrass: [], trees: false, pines: 0, puddles: [], br: true, navCs: 1, navTop: 24, doorW: 1.6, chunk: 48, follow: true,
     navSkip: (x, z) => isleInF(x, z) < -4 && !(Math.abs(x - ISLE.gulag.x) < 20 && Math.abs(z - ISLE.gulag.z) < 16),
@@ -594,8 +594,13 @@ const MAP_INFO = {
 };
 // Battle Royale is switched off for now (not at release quality). The code stays; flip this to true to bring it back.
 // While false nothing can land you in it: no menu entry, and a saved 'island' map or 'br' mode falls back to the defaults.
-const BR_ENABLED = false;
-const MAP_ID = (() => { const m = store.get('boomMap', 'yard'); return MAP_INFO[m] && (BR_ENABLED || !MAP_INFO[m].br) ? m : 'yard'; })();
+const BR_ENABLED = true;
+// 1.7: one map. The old arenas are areas on the island now (island.js isleArena); their entries above stay as the
+// builders' settings but can't be loaded on their own.
+const ONE_MAP = true;
+for (const k in MAP_INFO) if (ONE_MAP && !MAP_INFO[k].br) MAP_INFO[k].poi = true;
+if (ONE_MAP) { store.set('boomOnline', '0'); try { sessionStorage.removeItem('boomDeploy'); } catch (e) {} }   // the island is offline only for now
+const MAP_ID = (() => { const m = store.get('boomMap', 'island'); return MAP_INFO[m] && !MAP_INFO[m].poi && (BR_ENABLED || !MAP_INFO[m].br) ? m : ONE_MAP ? 'island' : 'yard'; })();
 if (!BR_ENABLED && store.get('boomMode', 'ffa') === 'br') store.set('boomMode', 'ffa');
 // Every player builds exactly the same map (props, grass, decals), which online play needs: world building draws
 // from a random generator seeded by the map's name instead of Math.random (restored once the world is built).
@@ -860,7 +865,6 @@ const FinalShader = {
       vec3 a=v*(v+.0245786)-.000090537, b=v*(.983729*v+.4329510)+.238081;
       return clamp(mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602)*(a/b),0.,1.); }
     float hash(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
-    vec3 ghost(vec2 asp, vec2 pos, float size, vec3 col){ float r=length((vUv-pos)*asp); return col*smoothstep(size,size*.55,r); }
     void main(){
       vec2 d=vUv-.5; float r2=dot(d,d); float ab=hurt*.008;
       vec3 c;
@@ -905,11 +909,9 @@ const FinalShader = {
         vec3 c0=c;
         vec2 asp=vec2(texel.y/texel.x,1.);
         float ds=length((vUv-sunUv)*asp);
-        c+=vec3(1.,.8,.55)*exp(-ds*11.)*.22*flare;
-        c+=vec3(1.,.72,.45)*exp(-abs(vUv.y-sunUv.y)*160.)*exp(-abs(vUv.x-sunUv.x)*2.4)*.16*flare;
-        vec2 ax=vec2(.5)-sunUv;
-        c+=(ghost(asp,sunUv+ax*.55,.035,vec3(.25,.35,.6))+ghost(asp,sunUv+ax*1.1,.09,vec3(.35,.25,.15))
-           +ghost(asp,sunUv+ax*1.45,.05,vec3(.2,.45,.3))+ghost(asp,sunUv+ax*1.9,.16,vec3(.18,.12,.3)))*flare*.1;
+        // 1.7: just a soft glow round the sun and a faint streak; the coloured ghost blobs across the screen are gone
+        c+=vec3(1.,.8,.55)*exp(-ds*11.)*.15*flare;
+        c+=vec3(1.,.72,.45)*exp(-abs(vUv.y-sunUv.y)*160.)*exp(-abs(vUv.x-sunUv.x)*2.4)*.06*flare;
         c=mix(c,c0,gun*.75);
       }
       // soft shoulder before the curve: sunlit walls roll off instead of clipping, so targets in front of them stay readable
@@ -1138,7 +1140,9 @@ function shadowBlit(src, dst) {
       const dynOn = [];
       scene.traverse(o => { if (o.isMesh && o.castShadow && shadowIsDynamic(o)) { dynOn.push(o); o.castShadow = false; } });
       for (const o of SHC.statics) o.castShadow = true;
+      for (const o of PROP_IMS) { o.userData.vis = o.visible; o.visible = true; }   // (props culled by distance still cast into the cache)
       origRender.call(this, lights, scn, cam);
+      for (const o of PROP_IMS) o.visible = o.userData.vis;
       const m = sun.shadow.map, prev = renderer.getRenderTarget();
       if (!SHC.rt || SHC.rt.width !== m.width) { if (SHC.rt) SHC.rt.dispose(); SHC.rt = new THREE.WebGLRenderTarget(m.width, m.height, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, format: THREE.RGBAFormat }); }
       renderer.setRenderTarget(SHC.rt); shadowBlit(m, SHC.rt); renderer.setRenderTarget(prev);
@@ -2183,17 +2187,32 @@ const PROP = {
   propane:  { file: 'props/real_propane.glb', size: [.337, .554, .337] },
   utility:  { file: 'props/real_utility.glb', size: [.920, 1.120, .432] },
   generator: { file: 'props/real_generator.glb', size: [.818, .577, .564], solid: false },
+  // 1.7 (Poly Haven, CC0; tools/make-props.mjs). far: how far away (m) a cell of them is still drawn on the island
+  lamp:     { file: 'props/real_lamp.glb', size: [.703, 3.870, .386], far: 300 },
+  hydrant:  { file: 'props/real_hydrant.glb', size: [.273, .799, .317], far: 110 },
+  trashcan: { file: 'props/real_trashcan.glb', size: [.772, .906, .545], far: 130 },
+  coveredCar: { file: 'props/real_covered_car.glb', size: [1.788, 1.406, 4.380], far: 420 },
+  barrierB: { file: 'props/real_barrier_b.glb', size: [1.562, 1.111, .442] },
+  cardboard: { file: 'props/real_cardboard.glb', size: [.385, .341, .516], far: 90 },
+  crateWood: { file: 'props/real_crate_wood.glb', size: [.529, .463, 1.163], far: 160 },
+  deadTrunk: { file: 'props/real_dead_trunk.glb', size: [3.050, .287, .276], far: 220 },
+  stump:    { file: 'props/real_stump.glb', size: [1.426, .571, 1.587], far: 200 },
+  cliffA:   { file: 'props/real_cliff_a.glb', size: [4.935, 3.563, 3.821], far: 700 },
 };
-const PROPS_ON = store.get('boomProps', 'on') !== 'off' && !MAPDEF.br && QUALITY !== 'low' && QUALITY !== 'mobile' && /^https?:$/.test(location.protocol) && Array.isArray(window.BOOM_HAS);
+const PROPS_ON = store.get('boomProps', 'on') !== 'off' && QUALITY !== 'low' && QUALITY !== 'mobile' && /^https?:$/.test(location.protocol) && Array.isArray(window.BOOM_HAS);
 const propOn = (...kinds) => PROPS_ON && kinds.every(k => boomHas(PROP[k].file));
 const PROP_SPOTS = {}, PROP_CLASSIC = {}, _propObj = new THREE.Object3D();
+var PROP_IMS = [];   // every prop instanced mesh (var: the shadow cache above reads it)
+// cells: 15 m on the arenas; 40 m on the island (a kilometre across: fewer, bigger cells keep the draw calls down,
+// and island.js isleCull() hides far cells by distance)
+const PROP_CELL = MAPDEF.br ? 40 : 15;
 const PROP_PREPASS = !IS_APPLE_GPU && /NVIDIA|GeForce|Quadro|Radeon|AMD|Intel/i.test(GPU_NAME);
 const PROP_DEPTH = new THREE.MeshBasicMaterial({ colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 });
 const prand = (x, z, k = 0) => { const v = Math.sin(x*12.9898 + z*78.233 + k*37.719)*43758.5453; return v - Math.floor(v); };   // stable per place, so every player sees the same pile
 // one instance: bottom centre at (x, y, z), turned by yaw (and tilt, for things lying down), scaled per model axis; tint: brightness variation
 function propPut(kind, x, y, z, yaw, sx, sy, sz, tint = 1, rx = 0, rz = 0) {
   _propObj.position.set(x, y, z); _propObj.rotation.set(rx, yaw, rz, 'YXZ'); _propObj.scale.set(sx, sy, sz); _propObj.updateMatrix();
-  (PROP_SPOTS[kind] = PROP_SPOTS[kind] || []).push({ m: _propObj.matrix.clone(), cell: Math.floor(x/15) + ',' + Math.floor(z/15), tint, r: Math.hypot(PROP[kind].size[0]*sx, PROP[kind].size[1]*sy, PROP[kind].size[2]*sz) });
+  (PROP_SPOTS[kind] = PROP_SPOTS[kind] || []).push({ m: _propObj.matrix.clone(), tint, r: Math.hypot(PROP[kind].size[0]*sx, PROP[kind].size[1]*sy, PROP[kind].size[2]*sz) });
 }
 // the procedural version of whatever was replaced, kept in case a model can't be loaded
 function propClassic(kinds, build) {   // (built later, only if the scans fail to load: it lands where its group went)
@@ -2206,7 +2225,8 @@ function loadRealProps() {
   return Promise.all(kinds.map(kind => new Promise(res => loader.load(PROP[kind].file, gl => {
     const parts = []; gl.scene.updateMatrixWorld(true);
     gl.scene.traverse(o => { if (o.isMesh) { o.geometry.applyMatrix4(o.matrixWorld); parts.push(o); for (const k of ['map', 'normalMap', 'roughnessMap']) if (o.material[k]) o.material[k].anisotropy = Math.min(8, MAXANISO); o.material.envMapIntensity = .6; if (PROP[kind].solid !== false) o.material.side = THREE.FrontSide; } });
-    const cells = new Map(); for (const sp of PROP_SPOTS[kind]) { if (!cells.has(sp.cell)) cells.set(sp.cell, []); cells.get(sp.cell).push(sp); }
+    // (cells from where each one ended up: the island moves its areas after they're built)
+    const cells = new Map(); for (const sp of PROP_SPOTS[kind]) { _v.setFromMatrixPosition(sp.m); const c = Math.floor(_v.x/PROP_CELL) + ',' + Math.floor(_v.z/PROP_CELL); if (!cells.has(c)) cells.set(c, []); cells.get(c).push(sp); }
     let n = 0;
     for (const list of cells.values()) {
       const sphere = new THREE.Sphere(), box = new THREE.Box3();
@@ -2221,13 +2241,15 @@ function loadRealProps() {
         list.forEach((sp, i) => { im.setMatrixAt(i, sp.m); im.setColorAt(i, col.setScalar(sp.tint)); });
         im.instanceMatrix.needsUpdate = true; im.receiveShadow = true; im.castShadow = true;
         im.frustumCulled = true;   // (three turns culling off for instanced meshes; this cell's bounds are set above)
-        scene.add(im); n++;
+        scene.add(im); n++; PROP_IMS.push(im);
+        if (MAPDEF.br && typeof ISLE_CULL !== 'undefined') ISLE_CULL.list.push({ o: im, x: sphere.center.x, y: sphere.center.y, z: sphere.center.z, d: (PROP[kind].far || 260) + sphere.radius });
         // depth pre-pass twin (same geometry and instance buffer, drawn first, depth only): crates in a pile overlap
         // each other on screen, and this way the lighting shader runs once per pixel instead of once per layer
         // Only on desktop GPUs that shade every layer (NVIDIA / AMD / Intel). Apple GPUs (and other tile-based ones) already
         // shade each pixel once, so there the twin is pure extra work: every crate's triangles drawn twice, a draw call each.
         if (PROP_PREPASS) { const pre = new THREE.InstancedMesh(g, PROP_DEPTH, list.length); pre.instanceMatrix = im.instanceMatrix;
-          pre.frustumCulled = true; pre.renderOrder = -1; pre.castShadow = pre.receiveShadow = false; scene.add(pre); }
+          pre.frustumCulled = true; pre.renderOrder = -1; pre.castShadow = pre.receiveShadow = false; scene.add(pre);
+          if (MAPDEF.br && typeof ISLE_CULL !== 'undefined') ISLE_CULL.list.push({ o: pre, x: sphere.center.x, y: sphere.center.y, z: sphere.center.z, d: (PROP[kind].far || 260) + sphere.radius }); }
         if (SHC.statics) { SHC.statics.push(im); im.castShadow = false; SHC.ready = false; renderer.shadowMap.needsUpdate = true; }   // into the cached static shadows
       }
     }
@@ -2240,9 +2262,9 @@ function loadRealProps() {
 // Fill a w x h x d box with real crates: pick the row counts (and which way the crates run) that keep each crate
 // closest to its true proportions, cross-stack alternate layers on square piles, and skip crates buried inside.
 function propCrates(x, z, w, d, h, y0, classic) {
-  const kind = prand(x, z) < .3 ? 'crateOld' : 'crateMil';
+  const r0 = prand(x, z), kind = r0 < .3 ? 'crateOld' : r0 < .55 && MAPDEF.br && propOn('crateWood') ? 'crateWood' : 'crateMil';
   if (!propOn(kind)) return false;
-  const [mx, my, mz] = PROP[kind].size, S = kind === 'crateMil' ? 1.3 : 1.75;
+  const [mx, my, mz] = PROP[kind].size, S = kind === 'crateMil' ? 1.3 : kind === 'crateWood' ? 1.9 : 1.75;
   const fit = alongX => { const L = alongX ? w : d, A = alongX ? d : w, nl = Math.max(1, Math.round(L/(mx*S))), na = Math.max(1, Math.round(A/(mz*S)));
     const sl = L/nl/mx, sa = A/na/mz; return { alongX, nl, na, sl, sa }; };
   const ny = Math.max(1, Math.round(h/(my*S))), ch = h/ny, sy = ch/my;
@@ -2258,6 +2280,12 @@ function propCrates(x, z, w, d, h, y0, classic) {
       propPut(kind, px, y0 + k*ch, pz, (f.alongX ? 0 : Math.PI/2) + (prand(px, pz, q + 1) < .5 ? Math.PI : 0) + jit,
         (cl - .02)/mx, (ch - .004)/my, (ca - .02)/mz, .82 + .26*prand(px, pz, q + 2));
     }
+  }
+  // a few cardboard boxes dumped at the foot of the pile (island; no collision, they're ankle-high)
+  if (MAPDEF.br && !y0 && propOn('cardboard') && prand(x, z, 4) < .45) {
+    const [bx, by, bz] = PROP.cardboard.size, m = 1 + Math.floor(prand(x, z, 5)*3), side = prand(x, z, 6) < .5 ? 1 : -1;
+    for (let i = 0; i < m; i++) { const px = x + side*(w/2 + .35 + prand(x, z, 7 + i)*.4), pz = z + (prand(z, x, 8 + i) - .5)*d*.8, k = .9 + prand(px, pz)*.5;
+      propPut('cardboard', px, 0, pz, prand(px, pz, 1)*6.28, k, k, k, .8 + .3*prand(px, pz, 2)); }
   }
   propClassic([kind], classic);
   return true;
@@ -2320,12 +2348,13 @@ function barrier(x, z, len, axis) {
   const along = axis === 'x' ? x : z, c = axis === 'x' ? z : x;
   if (propOn('barrier')) {   // real jersey barriers, end to end along the same collision box
     axisBlock(axis, along, 0, c, len, .95, .55, null, 'concrete', { vaultOnly: true });
-    const [mx, my, mz] = PROP.barrier.size, n = Math.max(1, Math.round(len/1.45)), seg = len/n;
+    const bk = MAPDEF.br && propOn('barrierB') && prand(x, z, 9) < .45 ? 'barrierB' : 'barrier';   // (the island mixes in a second, worn kind per run)
+    const [mx, my, mz] = PROP[bk].size, n = Math.max(1, Math.round(len/1.45)), seg = len/n;
     for (let i = 0; i < n; i++) {
       const a = along - len/2 + seg*(i + .5), px = axis === 'x' ? a : c, pz = axis === 'x' ? c : a;
-      propPut('barrier', px, 0, pz, (axis === 'x' ? 0 : Math.PI/2) + (prand(px, pz) < .5 ? Math.PI : 0) + (prand(px, pz, 1) - .5)*.03, (seg - .015)/mx, .95/my, .62/mz, .9 + .14*prand(px, pz, 2));
+      propPut(bk, px, 0, pz, (axis === 'x' ? 0 : Math.PI/2) + (prand(px, pz) < .5 ? Math.PI : 0) + (prand(px, pz, 1) - .5)*.03, (seg - .015)/mx, .95/my, .62/mz, .9 + .14*prand(px, pz, 2));
     }
-    propClassic(['barrier'], () => { axisBox(axis, along, .475, c, len, .95, .55, MAT.concrete); });
+    propClassic([bk], () => { axisBox(axis, along, .475, c, len, .95, .55, MAT.concrete); });
     return;
   }
   axisBlock(axis, along, 0, c, len, .95, .55, MAT.concrete, 'concrete', { vaultOnly: true, tile: 1.5 });
@@ -2346,6 +2375,15 @@ function car(x, z, axis, ci) {
   const along = axis === 'x' ? x : z, c = axis === 'x' ? z : x;
   axisBlock(axis, along, 0, c, L, 1.0, W, null, 'metal');
   axisBlock(axis, along - .2, 1.0, c, 2.3, .5, W - .2, null, 'metal');
+  if (propOn('coveredCar')) {   // a real car under a dust sheet (scanned, Poly Haven): same size and cover as the boxy one
+    const [mx, my, mz] = PROP.coveredCar.size, yaw = (axis === 'x' ? Math.PI/2 : 0) + (prand(x, z) < .5 ? Math.PI : 0) + (prand(x, z, 1) - .5)*.06;
+    propPut('coveredCar', x, 0, z, yaw, W/mx*1.04, 1.5/my, L/mz*1.04, .85 + .3*prand(x, z, 2));
+    propClassic(['coveredCar'], () => carBody(x, z, axis, paint, L, W, along, c));
+    return;
+  }
+  carBody(x, z, axis, paint, L, W, along, c);
+}
+function carBody(x, z, axis, paint, L, W, along, c) {
   axisBox(axis, along, .68, c, L, .66, W, paint);
   axisBox(axis, along - .2, 1.24, c, 2.2, .5, W - .22, MAT.glassDark);
   axisBox(axis, along - .2, 1.51, c, 2.0, .05, W - .3, paint);
@@ -2384,6 +2422,7 @@ function canopyCards(s, n = 8) {
   return mergeGeos(geos);
 }
 function tree(x, z, s = 1) {
+  if (MAPDEF.br && typeof isleTreeAt === 'function') return isleTreeAt(x, z, s);   // the island's own (instanced) trees
   block(x, 0, z, .45 * s, 3.2 * s, .45 * s, null, 'wood');
   mesh(new THREE.CylinderGeometry(.14 * s, .24 * s, 3.6 * s, 10), MAT.bark, x, 1.8 * s, z);
   for (let i = 0; i < 4; i++) {
@@ -2398,12 +2437,22 @@ function bush(x, z, r = .7) {
   mesh(canopyCards(r * .55, 7), MAT.leafCard, x, r * .7, z);
 }
 function lampPost(x, z, rotY = 0) {
+  if (propOn('lamp')) {   // real cast-iron street lamp (its arm points along the model's +x), 5.5 m tall like the old one
+    const [, my] = PROP.lamp.size, k = 5.5/my;
+    propPut('lamp', x, 0, z, rotY - Math.PI/2, k, k, k, .9 + .15*prand(x, z));
+    solid(x, z, .25, .25, 5.5, 'metal', true);
+    propClassic(['lamp'], () => lampPostClassic(x, z, rotY, true));
+    return;
+  }
+  lampPostClassic(x, z, rotY);
+}
+function lampPostClassic(x, z, rotY, visualOnly) {
   mesh(new THREE.CylinderGeometry(.08, .11, 5.5, 10), MAT.metalDark, x, 2.75, z);
   const ax = Math.sin(rotY), az = Math.cos(rotY);
   mesh(new THREE.BoxGeometry(Math.abs(ax) > .5 ? 1.4 : .08, .08, Math.abs(az) > .5 ? 1.4 : .08), MAT.metalDark, x + ax*.7, 5.45, z + az*.7);
   mesh(new THREE.BoxGeometry(.5, .14, .32), MAT.metalDark, x + ax*1.35, 5.38, z + az*1.35);
   mesh(new THREE.BoxGeometry(.4, .03, .24), MAT.lampOn, x + ax*1.35, 5.3, z + az*1.35, scene, false);
-  solid(x, z, .25, .25, 5.5, 'metal', true);
+  if (!visualOnly) solid(x, z, .25, .25, 5.5, 'metal', true);
 }
 const graffitiMats = [['BOOM!', '#ff6a3d'], ['GG', '#3de0ff'], ['NO CAMPING', '#ffe14a'], ['BA', '#b46cff']].map(([t, c]) =>
   new THREE.MeshStandardMaterial({ map: T(graffiti(t, c)), transparent: true, roughness: .9, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
@@ -2487,17 +2536,20 @@ function rebinBoxes() { bins.clear(); for (const b of boxes) binBox(b); }
 // Map definitions
 // =====================================================================
 const BUILD = {};
-BUILD.yard = () => {
+BUILD.yard = (o = {}) => {
+  // o.poi: stamped into the Battle Royale island as a named area (no perimeter wall: open on every side)
+  const ARENA_ = o.A || ARENA, SP = o.poi ? 1 : SPREAD;
+  if (!o.poi) {
   // perimeter: brick walls, pilasters, lamps
-  const H = 4.2, L = ARENA*2 + 2;
-  for (const [x, z, w, d] of [[0, -ARENA-.5, L, 1], [0, ARENA+.5, L, 1], [-ARENA-.5, 0, 1, ARENA*2], [ARENA+.5, 0, 1, ARENA*2]]) {
+  const H = 4.2, L = ARENA_*2 + 2;
+  for (const [x, z, w, d] of [[0, -ARENA_-.5, L, 1], [0, ARENA_+.5, L, 1], [-ARENA_-.5, 0, 1, ARENA_*2], [ARENA_+.5, 0, 1, ARENA_*2]]) {
     block(x, 0, z, w, H, d, MAT.brick, 'concrete', { noMantle: true, tile: 2.2 });
     mesh(tiledBox(w + .25, .22, d + .25, 2), MAT.concreteDark, x, H + .11, z);
     mesh(tiledBox(w + .06, .5, d + .06, 2), MAT.concreteDark, x, .25, z);
   }
   let li = 0;
-  for (const t of [-25.5, -17, -8.5, 0, 8.5, 17, 25.5].map(v => v*SPREAD)) {
-    for (const [x, z, w, d, nx, nz] of [[t, -ARENA+.2, 1.3, .4, 0, 1], [t, ARENA-.2, 1.3, .4, 0, -1], [-ARENA+.2, t, .4, 1.3, 1, 0], [ARENA-.2, t, .4, 1.3, -1, 0]]) {
+  for (const t of [-25.5, -17, -8.5, 0, 8.5, 17, 25.5].map(v => v*SP)) {
+    for (const [x, z, w, d, nx, nz] of [[t, -ARENA_+.2, 1.3, .4, 0, 1], [t, ARENA_-.2, 1.3, .4, 0, -1], [-ARENA_+.2, t, .4, 1.3, 1, 0], [ARENA_-.2, t, .4, 1.3, -1, 0]]) {
       block(x, 0, z, w, H + .3, d, MAT.brick, 'concrete', { noMantle: true, tile: 2.2 });
       mesh(tiledBox(w + .15, .2, d + .15, 1), MAT.concreteDark, x, H + .4, z);
       if (li++ % 2 === 0) {
@@ -2508,6 +2560,7 @@ BUILD.yard = () => {
         mesh(new THREE.BoxGeometry(.4, .03, .24), MAT.lampOn, bx + nx*1.55, H + 3.84, bz + nz*1.55, scene, false);
       }
     }
+  }
   }
   const quadrant = [
     ['crates', 8, 8, 4, 4, 2.2], ['container', 18, 6, 2.4, 8, 2.6], ['container', 6, 20, 8, 2.4, 2.6], ['crates', 22, 22, 3, 3, 1.2],
@@ -2526,27 +2579,27 @@ BUILD.yard = () => {
   }
   tower(0, 0, 5, 3.2);
   windowWall(0, -15, 8, 'x'); windowWall(0, 15, 8, 'x'); windowWall(-15, 0, 8, 'z'); windowWall(15, 0, 8, 'z');
-  graffitiOn('x', -26, 2.2, -ARENA, 1, 3, 0); graffitiOn('z', 20, 2.2, ARENA, -1, 3, 2);
+  if (!o.poi) { graffitiOn('x', -26, 2.2, -ARENA_, 1, 3, 0); graffitiOn('z', 20, 2.2, ARENA_, -1, 3, 2); }
   crateStack(-4.5, 4.5, 1.6, 1.6, 1.2); crateStack(4.5, -4.5, 1.6, 1.6, 1.2);
   for (const [x, z, ax] of [[8, 27, 'x'], [-8, -27, 'x'], [27, -4, 'z'], [-27, 4, 'z'], [0, 22, 'x'], [0, -22, 'x'], [22, 0, 'z'], [-22, 0, 'z']]) barrier(x, z, 2.6, ax);
   // set dressing (scanned props, no collision): tucked against the perimeter wall and the bunkers, out of the lanes
-  if (propOn('tyre', 'propane', 'utility', 'generator')) for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+  if (!o.poi && propOn('tyre', 'propane', 'utility', 'generator')) for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     const tyreFlat = (cx, cz, y, k) => { const yaw = prand(cx, cz, k)*6.283, o = .345; propPut('tyre', cx - Math.sin(yaw)*o, y, cz - Math.cos(yaw)*o, yaw, 1.15, 1.15, 1.15, .9 + .15*prand(cx, cz, k + 3), Math.PI/2); };
-    const tx = 26.2*sx, tz = (ARENA - .55)*sz;
+    const tx = 26.2*sx, tz = (ARENA_ - .55)*sz;
     for (let k = 0; k < 3; k++) tyreFlat(tx + (prand(tx, tz, k) - .5)*.07, tz + (prand(tx, tz, k + 7) - .5)*.07, .095 + k*.19, k);
     tyreFlat(tx - .85*sx, tz - .05*sz, .095, 4);
-    const bx = 26*(SPREAD - 1), bz = 12*(SPREAD - 1);   // (they lean on the bunker, which moved out with the map)
+    const bx = 26*(SP - 1), bz = 12*(SP - 1);   // (they lean on the bunker, which moved out with the map)
     propPut('propane', (27.82 + bx)*sx, 0, (10.9 + bz)*sz, prand(sx, sz, 1)*6.283, 1.25, 1.25, 1.25);
     propPut('propane', (27.86 + bx)*sx, 0, (11.42 + bz)*sz, prand(sx, sz, 2)*6.283, 1.25, 1.25, 1.25, .92);
-    propPut('generator', (ARENA - .44)*sx, 0, 16.2*sz, sx > 0 ? -Math.PI/2 : Math.PI/2, 1.2, 1.2, 1.2);
-    propPut('utility', 21.2*sx, 0, (ARENA - .27)*sz, sz > 0 ? Math.PI : 0, 1.15, 1.15, 1.15);
+    propPut('generator', (ARENA_ - .44)*sx, 0, 16.2*sz, sx > 0 ? -Math.PI/2 : Math.PI/2, 1.2, 1.2, 1.2);
+    propPut('utility', 21.2*sx, 0, (ARENA_ - .27)*sz, sz > 0 ? Math.PI : 0, 1.15, 1.15, 1.15);
   }
 };
-BUILD.suburbia = () => {
-  const A = ARENA;
-  // tall privacy fence around the neighbourhood
-  fence('x', -A - .2, A + .2, -A - .1, 3.2, true); fence('x', -A - .2, A + .2, A + .1, 3.2, true);
-  fence('z', -A, A, -A - .1, 3.2, true); fence('z', -A, A, A + .1, 3.2, true);
+BUILD.suburbia = (o = {}) => {
+  const A = o.A || ARENA;
+  // tall privacy fence around the neighbourhood (not when it's an area on the island)
+  if (!o.poi) { fence('x', -A - .2, A + .2, -A - .1, 3.2, true); fence('x', -A - .2, A + .2, A + .1, 3.2, true); }
+  if (!o.poi) { fence('z', -A, A, -A - .1, 3.2, true); fence('z', -A, A, A + .1, 3.2, true); }
   // street, sidewalks, lane paint
   { const st = mesh(new THREE.PlaneGeometry(A*2, 8), MAT.asphalt, 0, .01, 0, scene, false); st.rotation.x = -Math.PI/2; }
   MAT.asphalt.map.repeat.set(A*2/6, 8/6);
@@ -2596,10 +2649,10 @@ BUILD.suburbia = () => {
     for (let i = 0; i < 5; i++) bush(s*(-11 + i*2.5), -s*10.1, rand(.5, .75));
   }
 };
-BUILD.outpost = () => {
-  const A = ARENA;
+BUILD.outpost = (o = {}) => {
+  const A = o.A || ARENA;
   // corrugated metal perimeter
-  for (const [x, z, w, d] of [[0, -A - .3, A*2 + 1, .6], [0, A + .3, A*2 + 1, .6], [-A - .3, 0, .6, A*2], [A + .3, 0, .6, A*2]])
+  if (!o.poi) for (const [x, z, w, d] of [[0, -A - .3, A*2 + 1, .6], [0, A + .3, A*2 + 1, .6], [-A - .3, 0, .6, A*2], [A + .3, 0, .6, A*2]])
     block(x, 0, z, w, 3.6, d, MAT.rustWall, 'metal', { noMantle: true, tile: 2.6 });
   // central derrick platform with stairs and a catwalk (one compound with the control building: it stays put)
   const DY = 4.0;
@@ -2624,7 +2677,7 @@ BUILD.outpost = () => {
   // stacked container lookout
   grp(-21, 4, () => { container(-21, 4, 2.4, 6, 2.6, 1); stairRun(-19.2, 8.0, 'z', -1, 1.2, 0, 2.6, MAT.grate); crateStack(-21, 2.3, 1.4, 1.4, 1.2, 2.6); });
   // pipes, tanks, sandbags, barriers, ruins
-  { const K = SPREAD; pipeRun('z', -14*K, 6*K, -13*K); pipeRun('x', -8*K, 6*K, 14*K); pipeRun('x', 4*K, 13*K, -15*K); }
+  { const K = o.poi ? 1 : SPREAD; pipeRun('z', -14*K, 6*K, -13*K); pipeRun('x', -8*K, 6*K, 14*K); pipeRun('x', 4*K, 13*K, -15*K); }
   tank(-21, -20, 3, 5.5); tank(-22, 21, 2.6, 5); tank(22, 22, 3, 6);
   for (const [x, z, l, a] of [[-6, -14, 4, 'x'], [8, 9, 4, 'z'], [-9, 10, 4, 'x'], [23, -12, 4, 'x'], [-25, -8, 4, 'z'], [6, -22, 5, 'x'], [-4, 24, 5, 'x'], [26, 8, 4, 'z']]) sandbags(x, z, l, a);
   for (const [x, z, a] of [[0, -9, 'x'], [12, 12, 'z'], [-14, -25, 'x'], [20, -24, 'z']]) barrier(x, z, 2.8, a);
@@ -2705,17 +2758,17 @@ function mapFeatures(dt) {
     }
   }
 }
-BUILD.dockyard = () => {
-  const A = ARENA;
+BUILD.dockyard = (o = {}) => {
+  const A = o.A || ARENA;
   // invisible border; stacked containers line three sides, the quay opens to the sea on the north
-  for (const [x, z, w, d] of [[0, -A - .5, A*2 + 2, 1], [0, A + .5, A*2 + 2, 1], [-A - .5, 0, 1, A*2], [A + .5, 0, 1, A*2]]) solid(x, z, w, d, 7, 'metal', true, 0, { noMantle: true });
+  if (!o.poi) for (const [x, z, w, d] of [[0, -A - .5, A*2 + 2, 1], [0, A + .5, A*2 + 2, 1], [-A - .5, 0, 1, A*2], [A + .5, 0, 1, A*2]]) solid(x, z, w, d, 7, 'metal', true, 0, { noMantle: true });
   let ci = 0;
   grp(0, 0, () => {   // the stacks along the edge follow the edge
   for (let x = -A + 3; x < A; x += 6.2) { container(x, A + 2.4, 6, 2.4, 2.6, ci++, 0, { noMantle: true }); container(x, A + 2.4, 6, 2.4, 2.6, ci++, 2.6, { noMantle: true }); }
   for (let z = -A + 3; z < A; z += 6.2) for (const sx of [-1, 1]) { container(sx*(A + 2.4), z, 2.4, 6, 2.6, ci++, 0, { noMantle: true }); if ((z + 30) % 12 < 6) container(sx*(A + 2.4), z, 2.4, 6, 2.6, ci++, 2.6, { noMantle: true }); }
   });
-  { const q = mesh(new THREE.BoxGeometry(A*2 + 12, 1.6, 2), MAT.concreteDark, 0, -.8, -A - 1.6, scene, true); }
-  for (let x = -A + 2; x < A; x += 5) { mesh(new THREE.CylinderGeometry(.22, .28, .6, 12), MAT.metalDark, x, .3, -A - .3); }
+  if (!o.poi) { const q = mesh(new THREE.BoxGeometry(A*2 + 12, 1.6, 2), MAT.concreteDark, 0, -.8, -A - 1.6, scene, true); }
+  if (!o.poi) for (let x = -A + 2; x < A; x += 5) { mesh(new THREE.CylinderGeometry(.22, .28, .6, 12), MAT.metalDark, x, .3, -A - .3); }
   // container maze
   const C2 = (x, z, ax, n, stack) => { const w = ax === 'x' ? 6 : 2.4, d = ax === 'x' ? 2.4 : 6; container(x, z, w, d, 2.6, n); if (stack) container(x, z, w, d, 2.6, n + 1, 2.6); };
   C2(-6, -16, 'x', 0); C2(4, -16, 'x', 1); C2(15, -16, 'x', 2, true);
@@ -2732,7 +2785,7 @@ BUILD.dockyard = () => {
     open: { s: [[0, 'door', 1.5], [0, 'win', -1.5], [1, 'win', -1.5], [1, 'win', 1.5]], e: [[0, 'win', .2], [1, 'win', .2]], w: [[1, 'win', 0]], n: [[0, 'win', 1.2], [1, 'win', 1.2]] },
     stairs: { lx: -3.2, lz: -2.15, axis: 'x', dir: 1, width: 1.1 } });
   // distant cranes over the water
-  for (const [x, z] of [[-30, -60], [10, -70], [45, -55]]) {
+  if (!o.poi) for (const [x, z] of [[-30, -60], [10, -70], [45, -55]]) {
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) mesh(new THREE.BoxGeometry(.8, 26, .8), MAT.yellow, x + sx*4, 13, z + sz*4);
     mesh(new THREE.BoxGeometry(10, 2, 10), MAT.yellow, x, 27, z); mesh(new THREE.BoxGeometry(2, 1.6, 44), MAT.yellow, x, 29, z + 12);
   }
@@ -6651,7 +6704,7 @@ const MODES = {
   dom: { name: 'Domination', desc: 'Capture and hold flags A, B and C. Every flag you hold scores over time.', teams: true },
   wz: { name: 'Mini Warzone', desc: 'Last one standing: armor plates, a closing gas circle, respawns until the circle gets tight. Last one standing wins.' },
   gun: { name: 'Gun Game', desc: 'Every two kills hand you the next gun, SMG down to pistol. A rifle-butt kill knocks your victim back a gun. First through every gun wins.' },
-  br: { name: 'Battle Royale', desc: '24 players drop onto Crestfall Island. Loot, cash, buy stations, contracts, the Gulag and a closing circle. Last one standing wins.' },
+  br: { name: 'Battle Royale', desc: '24 players drop onto Boom Island. Loot, cash, buy stations, contracts, the Gulag and a closing circle. Last one standing wins.' },
 };
 // Battle Royale is played on its own island: the island only ever runs Battle Royale
 if (!BR_ENABLED) delete MODES.br;   // hidden from the mode list and from anything that reads MODES
@@ -7535,13 +7588,13 @@ function nextUnlock() {
 const skinOrder = sk => sk.lv ? sk.lv : sk.p ? 100 + sk.p*55 : sk.mst ? 1000 + sk.mst : 0;
 
 function renderModes() {
-  $('modes').innerHTML = Object.entries(MODES).map(([id, m]) => `<button data-mode="${id}" class="${id === MODE ? 'on' : ''}">${m.name}<small>${m.desc}</small></button>`).join('');
+  $('modes').innerHTML = Object.entries(MODES).filter(([id]) => !ONE_MAP || id === 'br').map(([id, m]) => `<button data-mode="${id}" class="${id === MODE ? 'on' : ''}">${m.name}<small>${m.desc}</small></button>`).join('');
   [...$('modes').children].forEach(b => b.onclick = () => {
     if (b.dataset.mode === MODE) return;
     if (NET.on) { centerMsg('LEAVE ONLINE PLAY TO CHANGE MODE'); return; }
     // Battle Royale lives on its own island: switching in or out of it loads the right map
     if (b.dataset.mode === 'br' && !BR_ENABLED) return;
-    if (b.dataset.mode === 'br' && !MAPDEF.br) { store.set('boomMode', 'br'); store.set('boomMapPrev', MAP_ID); store.set('boomMap', 'island'); $('play').textContent = 'Loading Crestfall Island…'; location.reload(); return; }
+    if (b.dataset.mode === 'br' && !MAPDEF.br) { store.set('boomMode', 'br'); store.set('boomMapPrev', MAP_ID); store.set('boomMap', 'island'); $('play').textContent = 'Loading Boom Island…'; location.reload(); return; }
     if (b.dataset.mode !== 'br' && MAPDEF.br) { store.set('boomMode', b.dataset.mode); store.set('boomMap', (m => MAP_INFO[m] && !MAP_INFO[m].br ? m : 'yard')(store.get('boomMapPrev', 'yard'))); $('play').textContent = 'Loading…'; location.reload(); return; }
     MODE = b.dataset.mode; store.set('boomMode', MODE);
     if (started && !matchOver) { started = false; $('play').textContent = 'Play'; }   // a new mode starts a fresh match
@@ -8889,7 +8942,7 @@ const canvas = renderer.domElement;
   b.classList.toggle('on', b.dataset.q === QUALITY);
   b.onclick = () => { if (b.dataset.q !== QUALITY) { store.set('boomQuality', b.dataset.q); location.reload(); } };
 });
-$('maps').innerHTML = Object.entries(MAP_INFO).filter(([, m]) => !m.br).map(([id, m]) => `<button data-map="${id}" class="${id === MAP_ID ? 'on' : ''}">${m.name}<small>${m.desc}</small></button>`).join('');
+$('maps').innerHTML = Object.entries(MAP_INFO).filter(([, m]) => !m.poi && (ONE_MAP || !m.br)).map(([id, m]) => `<button data-map="${id}" class="${id === MAP_ID ? 'on' : ''}">${m.name}<small>${m.desc}</small></button>`).join('');
 [...$('maps').children].forEach(b => b.onclick = () => { if (b.dataset.map !== MAP_ID) { store.set('boomMap', b.dataset.map); location.reload(); } });
 // ---- loadout & camo picker with a live 3D preview ----
 let focusW = loadout[0];
@@ -9574,7 +9627,7 @@ function netConnect(opts) {
 // ---- joining a match ----
 function netEnter(m) {
   // the room is on a different map: load it, then take our place back with the token
-  if (m.map !== MAP_ID && MAP_INFO[m.map] && (BR_ENABLED || !MAP_INFO[m.map].br)) {
+  if (m.map !== MAP_ID && MAP_INFO[m.map] && !MAP_INFO[m.map].poi && (BR_ENABLED || !MAP_INFO[m.map].br)) {
     try { sessionStorage.setItem('boomRejoin', JSON.stringify({ token: m.token, mode: m.mode, name: NET.opts.name, addr: NET.addr, code: m.code, t: Date.now() })); } catch (e) {}
     store.set('boomMap', m.map); NET.leaving = true;
     netStatus(`Loading ${MAP_INFO[m.map].name}…`);

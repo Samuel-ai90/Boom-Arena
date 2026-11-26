@@ -34,7 +34,7 @@ const isleIn = (x, z) => isleCoast(Math.atan2(z, x)) - isleNorm(x, z);
 const ISLE_BEACH = 8;
 // Named areas: tier 2 areas have better loot; hot = how many bots like to land there. coast: stays at sea level.
 const ISLE_POIS = [
-  { id: 'city', name: 'Crestfall City', x: 0, z: 0, r: 104, tier: 2, hot: 14 },
+  { id: 'city', name: 'Central City', x: 0, z: 0, r: 104, tier: 2, hot: 14 },
   { id: 'town', name: 'Old Town', x: -238, z: -34, r: 48, tier: 1, hot: 7 },
   { id: 'harbor', name: 'Harbor', x: 0, z: 8, r: 34, tier: 1, hot: 6, coast: true },
   { id: 'fort', name: 'Fort Ironside', x: -296, z: -292, r: 30, tier: 2, hot: 5 },
@@ -45,13 +45,18 @@ const ISLE_POIS = [
   { id: 'motel', name: 'Pine Motel', x: -404, z: 52, r: 22, tier: 1, hot: 3 },
   { id: 'site', name: 'Skyline Site', x: 168, z: -214, r: 24, tier: 2, hot: 4 },
   { id: 'suburb', name: 'Maple Heights', x: 244, z: -78, r: 66, tier: 1, hot: 8 },
-  { id: 'mall', name: 'Crestfall Mall', x: 206, z: 176, r: 54, tier: 2, hot: 7 },
+  { id: 'mall', name: 'Westgate Mall', x: 206, z: 176, r: 54, tier: 2, hot: 7 },
   { id: 'stadium', name: 'Stadium', x: -168, z: 196, r: 56, tier: 1, hot: 6 },
   { id: 'airfield', name: 'Airfield', x: -112, z: -250, r: 64, tier: 2, hot: 7 },
   { id: 'power', name: 'Power Plant', x: 334, z: 262, r: 46, tier: 2, hot: 5 },
   { id: 'port', name: 'Container Port', x: -60, z: 402, r: 50, tier: 1, hot: 6, coast: true },
   { id: 'village', name: "Fisher's Cove", x: -400, z: -176, r: 34, tier: 1, hot: 3, coast: true },
   { id: 'light', name: 'Lighthouse Point', x: 300, z: -350, r: 20, tier: 1, hot: 2 },
+  // 1.7: the old arena maps, each stamped onto open ground as an area of its own (see isleArena)
+  { id: 'yard', name: 'The Yard', x: 24, z: 240, r: 44, tier: 2, hot: 6, arena: 'yard', A: 34, pad: 'pave' },
+  { id: 'outpost', name: 'Outpost', x: 384, z: 96, r: 38, tier: 2, hot: 5, arena: 'outpost', A: 32, pad: 'dirt' },
+  { id: 'depot', name: 'Container Depot', x: 48, z: -232, r: 34, tier: 1, hot: 5, arena: 'dockyard', A: 24, pad: 'quay' },
+  { id: 'suburbia', name: 'Suburbia', x: -240, z: 88, r: 36, tier: 1, hot: 4, arena: 'suburbia', A: 30 },
 ];
 const islePoi = id => ISLE_POIS.find(p => p.id === id);
 // the land before towns are cut into it: rolling hills, a few mountains, sloping down to the beaches
@@ -604,7 +609,18 @@ function isleAt(dx, dy, dz, fn) {
   const nc = scene.children.length, nb = boxes.length, plant = ISLE.plant || (ISLE.plant = []);
   const n0 = { spots: ISLE.spots.length, crates: ISLE.crates.length, stations: ISLE.stations.length, hard: ISLE.hard.length, roads: ISLE.roads.length, plant: plant.length };
   const corn = ISLE.corn, flare = ISLE.flare;
+  const props0 = {}, classic0 = {}; for (const k in PROP_SPOTS) props0[k] = PROP_SPOTS[k].length; for (const k in PROP_CLASSIC) classic0[k] = PROP_CLASSIC[k].length;
   fn();
+  // real props laid down inside: move their instances, and the procedural stand-ins built if a model fails to load
+  if (dx || dy || dz) {
+    const T = new THREE.Matrix4().makeTranslation(dx, dy, dz);
+    for (const k in PROP_SPOTS) for (let i = props0[k] || 0; i < PROP_SPOTS[k].length; i++) PROP_SPOTS[k][i].m.premultiply(T);
+    const wrap = new Map();   // (one stand-in can serve several models: wrap it once; areas inside areas wrap again)
+    for (const k in PROP_CLASSIC) for (let i = classic0[k] || 0; i < PROP_CLASSIC[k].length; i++) {
+      const b0 = PROP_CLASSIC[k][i]; if (!wrap.has(b0)) wrap.set(b0, () => isleAt(dx, dy, dz, b0));
+      PROP_CLASSIC[k][i] = wrap.get(b0);
+    }
+  }
   for (let i = n0.hard; i < ISLE.hard.length; i++) { const h = ISLE.hard[i]; h[0] += dx; h[2] += dx; h[1] += dz; h[3] += dz; h[4] = (h[4] || 0) + dy; }
   if (!dx && !dy && !dz) return;
   for (let i = nc; i < scene.children.length; i++) { const o = scene.children[i]; o.position.x += dx; o.position.y += dy; o.position.z += dz; }
@@ -616,6 +632,30 @@ function isleAt(dx, dy, dz, fn) {
   for (let i = n0.plant; i < plant.length; i++) { plant[i][0] += dx; plant[i][1] += dz; }
   if (ISLE.corn && ISLE.corn !== corn) { const c = ISLE.corn; c.x0 += dx; c.x1 += dx; c.z0 += dz; c.z1 += dz; }
   if (ISLE.flare && ISLE.flare !== flare) ISLE.flare.add(V(dx, dy, dz));
+}
+// One of the old arena maps as an area on the island: its builder (index.html BUILD.*) runs without the perimeter, on a
+// paved pad, lifted onto the area's level ground; then loot spots and a couple of supply boxes go wherever there's room.
+function isleArena(p) {
+  const A = p.A, pad = p.pad === 'pave' ? MI.pave : p.pad === 'quay' ? MI.quay : p.pad === 'dirt' ? MI.dirtRoad : null;
+  isleAt(p.x, p.y, p.z, () => {
+    if (pad) islePlane(A*2 + 6, A*2 + 6, pad, 0, .02, 0, p.pad === 'pave' ? 3 : 4);
+    BUILD[p.arena]({ poi: true, A });
+    isleHard(-A - 3, -A - 3, A + 3, A + 3);
+  });
+  // loot: on the ground in the open, and on top of anything you can stand on
+  // (this runs while the world is being built, before the terrain and index.html's ground helpers exist: the area's
+  // ground is its flattened level p.y)
+  const q = [], top = (x, z, maxY) => { let g = p.y; for (const b of queryBoxes(x - .05, z - .05, x + .05, z + .05, q)) if (b.maxY <= maxY && b.maxY > g && x > b.minX - .05 && x < b.maxX + .05 && z > b.minZ - .05 && z < b.maxZ + .05) g = b.maxY; return g; };
+  const free = (x, z, y0, y1, r) => { for (const b of queryBoxes(x - r, z - r, x + r, z + r, q)) if (b.minY < y1 && b.maxY > y0 + 1e-3 && x > b.minX - r && x < b.maxX + r && z > b.minZ - r && z < b.maxZ + r) return false; return true; };
+  let n = 0, c = 0;
+  for (let k = 0; k < 400 && n < 22; k++) {
+    const x = p.x + (prand(p.x, p.z, k) - .5)*A*1.8, z = p.z + (prand(p.z, p.x, k + 99) - .5)*A*1.8;
+    const y = top(x, z, p.y + 12);
+    if (!free(x, z, y, y + 1.9, .5)) continue;
+    if (c < 3 && y <= p.y + .1 && prand(x, z, 5) < .25) { isleCrate(x, z, y, p.tier, prand(x, z, 6)*6.28); c++; }
+    else isleSpot(x, y, z, y > p.y + 1 ? p.tier + 1 : p.tier);
+    n++;
+  }
 }
 function isleRoad(x0, z0, x1, z1, w, asph) { ISLE.roads.push({ x0, z0, x1, z1, w, asph }); }
 function isleRoadPath(pts, w, asph) { for (let i = 0; i < pts.length - 1; i++) isleRoad(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], w, asph); }
@@ -648,7 +688,7 @@ function isleMats2() {
   MI.hedge = new THREE.MeshStandardMaterial({ color: lin(0x3d6a2c), roughness: .95 });
   MI.score = new THREE.MeshBasicMaterial({ map: T(mk(512, 192, (g, w, h) => {
     g.fillStyle = '#05080c'; g.fillRect(0, 0, w, h); g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillStyle = '#ffcf4a'; g.font = '700 46px Rajdhani, sans-serif'; g.fillText('CRESTFALL FC', w/2, 38);
+    g.fillStyle = '#ffcf4a'; g.font = '700 46px Rajdhani, sans-serif'; g.fillText('BOOM FC', w/2, 38);
     g.fillStyle = '#f2f2f2'; g.font = '700 96px Rajdhani, sans-serif'; g.fillText('2 - 1', w/2, 122); g.font = '700 30px Rajdhani, sans-serif'; g.fillStyle = '#5ad86f'; g.fillText("78'", w/2, 172);
   })), color: new THREE.Color(1.6, 1.6, 1.6) });
   MI.pool = new THREE.MeshStandardMaterial({ color: lin(0x2a8fb8), roughness: .05, envMapIntensity: 1.2 });
@@ -700,7 +740,8 @@ function isleSkyscraper(cx, cz, w, d, floors, gi = 0) {
 }
 // ---- street furniture ----
 function isleSidewalk(x0, z0, x1, z1) { block((x0 + x1)/2, 0, (z0 + z1)/2, Math.abs(x1 - x0), .14, Math.abs(z1 - z0), MAT.concrete, 'concrete', { tile: 1.5 }); }
-function isleBench(x, z, axis) { block(x, 0, z, axis === 'x' ? 1.9 : .6, .48, axis === 'x' ? .6 : 1.9, MI.plank, 'wood', { tile: 1, vaultOnly: true }); }
+function isleBench(x, z, axis) { block(x, 0, z, axis === 'x' ? 1.9 : .6, .48, axis === 'x' ? .6 : 1.9, MI.plank, 'wood', { tile: 1, vaultOnly: true });
+  if (prand(x, z, 3) < .55) isleBin(x + (axis === 'x' ? 1.55 : 0), z + (axis === 'x' ? 0 : 1.55), axis === 'x' ? 0 : Math.PI/2); }
 function isleBusStop(x, z, axis) {
   const L = 3.6, ax = axis === 'x';
   block(x, 0, z, ax ? L : .1, 2.4, ax ? .1 : L, MAT.glassDark, 'metal', { tile: 0 });
@@ -716,7 +757,18 @@ function isleTrafficLight(x, z, rot) {
   mesh(new THREE.BoxGeometry(.34, .9, .34), MAT.metalDark, hx, 4.4, hz);
   for (const [y, c] of [[4.7, 0x401010], [4.4, 0x403810], [4.1, 0x40ff60]]) mesh(new THREE.BoxGeometry(.36, .2, .36), c === 0x40ff60 ? MAT.lampOn : MAT.metalDark, hx, y, hz, scene, false);
 }
-function isleHydrant(x, z) { mesh(new THREE.CylinderGeometry(.14, .17, .7, 10), MAT.carPaint[0], x, .35, z); solid(x, z, .3, .3, .7, 'metal', true); }
+function isleHydrant(x, z) {
+  solid(x, z, .3, .3, .7, 'metal', true);
+  const classic = () => mesh(new THREE.CylinderGeometry(.14, .17, .7, 10), MAT.carPaint[0], x, .35, z);
+  if (!propOn('hydrant')) return classic();
+  const k = .8/PROP.hydrant.size[1]; propPut('hydrant', x, 0, z, prand(x, z)*6.28, k, k, k, .9 + .2*prand(x, z, 1)); propClassic(['hydrant'], classic);
+}
+// a street bin beside a bench, now and then (real scanned bin; skipped without it)
+function isleBin(x, z, yaw) {
+  if (!propOn('trashcan')) return;
+  solid(x, z, .62, .62, .9, 'metal', true);
+  propPut('trashcan', x, 0, z, yaw, .8, 1, .8*.772/.545*.62/.772*1.1, .85 + .3*prand(x, z));
+}
 function isleCrosswalk(x, z, axis, width) {
   for (let k = -width/2 + .5; k < width/2; k += 1.1) { const p = mesh(new THREE.PlaneGeometry(axis === 'x' ? 3 : .6, axis === 'x' ? .6 : 3), MAT.paintW, axis === 'x' ? x : x + k, .085, axis === 'x' ? z + k : z, scene, false); p.rotation.x = -Math.PI/2; }
 }
@@ -843,7 +895,7 @@ function isleMall(P) {
       ...shops.map(x => ['z', -17.7, -6, x, []]), ...shops.map(x => ['z', 6, 17.7, x + 2, []])],
     stairs: { lx: -5, lz: 0, axis: 'x', dir: 1, width: 2.2, open: 1.1 }, roofGaps: [['w', 2.9, 1.6]],
     extStairs: [{ lx: -33.75, lz: 16, axis: 'z', dir: -1, width: 1.4 }] }, 2, .4);
-  { const s = mesh(new THREE.BoxGeometry(12, 1.8, .2), MI.sign('CRESTFALL MALL'), cx, 10.2, cz + d/2 + .15); s.castShadow = false; }
+  { const s = mesh(new THREE.BoxGeometry(12, 1.8, .2), MI.sign('WESTGATE MALL'), cx, 10.2, cz + d/2 + .15); s.castShadow = false; }
   // car park
   const pz = cz + d/2 + 18; isleParkingLot(cx, pz, 70, 26);
   isleRoad(cx - 40, pz, P.x - 54, pz, 7, 1);
@@ -1170,6 +1222,7 @@ function buildIsland() {
   const at = (id, fn) => { const p = islePoi(id); isleAt(0, p.y, 0, () => fn(p)); };
   at('city', isleCity); at('suburb', isleSuburb); at('mall', isleMall); at('stadium', isleStadium); at('airfield', isleAirfield); at('power', islePower);
   at('port', p => islePort(p, ISLE_QUAYS[1].c)); at('village', p => isleVillage(p, -ISLE_QUAYS[2].c)); at('light', isleLightPoint);
+  for (const p of ISLE_POIS) if (p.arena) isleArena(p);
   isleNetwork();
   isleCountry();
   isleGulag();
@@ -1715,7 +1768,68 @@ function isleForest() {
     const m = new THREE.InstancedMesh(rockG[k], stoneMat, list.length);
     list.forEach(([x, z, s], i) => { o.position.set(x, isleH(x, z) - .1*s, z); o.rotation.set(0, rand(0, 6), 0); o.scale.setScalar(s); o.updateMatrix(); m.setMatrixAt(i, o.matrix); const v = window.BOOM_TEX ? rand(1.6, 2.2) : rand(.34, .5); m.setColorAt(i, col.setRGB(v*1.04, v, v*.9)); });
     m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; scene.add(m);
+    isleScanRock(m, k);
   });
+  isleDeadwood(spots, ok);
+  isleCliffs(ok);
+}
+// 1.7: the boulders become photo-scanned rocks (Poly Haven, CC0; the same three files the arenas use) once they load:
+// same instances, spots and sizes (still one draw call per kind for the whole island)
+function isleScanRock(m, k) {
+  if (QUALITY === 'low' || QUALITY === 'mobile' || typeof boomHas !== 'function') return;
+  const f = ['props/rock_boulder_02.glb', 'props/rock_boulder_04.glb', 'props/rock_boulder_05.glb'][k];
+  if (!boomHas(f)) return;
+  new THREE.GLTFLoader().load(f, g => {
+    let src = null; g.scene.updateMatrixWorld(true); g.scene.traverse(q => { if (q.isMesh && !src) src = q; }); if (!src) return;
+    const geo = src.geometry.clone(); geo.applyMatrix4(src.matrixWorld); geo.computeBoundingBox();
+    const bb = geo.boundingBox, c = bb.getCenter(new THREE.Vector3()), rx = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z)/2, ry = bb.max.y - bb.min.y;
+    // centred, standing on its base, ~2.3 x 2 m footprint and at least 1.25 m tall per unit of scale (like the old ones)
+    geo.translate(-c.x, -bb.min.y - .12*ry, -c.z); geo.scale(1.15/rx, Math.max(ry/rx, .62)*1.05/ry, 1.15/rx);
+    const mat = src.material; mat.envMapIntensity = .55; for (const t of ['map', 'normalMap', 'roughnessMap']) if (mat[t]) mat[t].anisotropy = Math.min(8, MAXANISO);
+    const old = m.geometry; m.geometry = geo; m.material = mat; old.dispose();
+    const col = new THREE.Color(); for (let i = 0; i < m.count; i++) { const v = rand(.82, 1.05); m.setColorAt(i, col.setRGB(v, v*.98, v*.94)); }
+    m.instanceColor.needsUpdate = true;
+    if (SHC.statics) { SHC.ready = false; renderer.shadowMap.needsUpdate = true; }
+  });
+}
+// fallen trunks and stumps on the forest floor (scanned, Poly Haven): only on ground flat enough that they lie on it
+function isleDeadwood(spots, ok) {
+  if (!propOn('deadTrunk', 'stump')) return;
+  let n = 0;
+  for (let i = 0; i < spots.length && n < 320; i += 7) {
+    const [tx, tz] = spots[i], a = rand(0, 6.28), d = rand(2.5, 4.5), x = tx + Math.cos(a)*d, z = tz + Math.sin(a)*d;
+    if (!ok(x, z, 1.6)) continue;
+    const y = isleH(x, z);
+    if (Math.random() < .55) {   // a log, ~3 m long, lying across the slope
+      const yaw = rand(0, 6.28), hx = Math.cos(yaw)*1.5, hz = -Math.sin(yaw)*1.5, y0 = isleH(x - hx, z - hz), y1 = isleH(x + hx, z + hz);
+      if (Math.abs(y1 - y0) > .5 || Math.abs((y0 + y1)/2 - y) > .2) continue;
+      const k = rand(.9, 1.25), tilt = Math.atan2(y1 - y0, 3);
+      propPut('deadTrunk', x, Math.min(y0, y1, y) - .06, z, yaw, k, k*1.3, k*1.3, rand(.85, 1.05), 0, tilt);
+      solid(x, z, 1.8, 1.8, .38*k, 'wood', true, y - .1);   // (low: you step or vault over it)
+    } else {
+      const k = rand(.6, .95);
+      propPut('stump', x, y - .08, z, rand(0, 6.28), k, k*rand(.9, 1.3), k, rand(.85, 1.05));
+      solid(x, z, .9*k, .9*k, .5*k, 'wood', true, y - .1);
+    }
+    n++;
+  }
+  ISLE.deadwood = n;
+}
+// rock faces where the hills are steep (scanned cliff, Poly Haven): set into the slope, facing downhill
+function isleCliffs(ok) {
+  if (!propOn('cliffA')) return;
+  const W = -ISLE_T.O - 8, [mx, my, mz] = PROP.cliffA.size; let n = 0;
+  for (let tries = 0; tries < 30000 && n < 140; tries++) {
+    const x = rand(-W, W), z = rand(-W, W); if (isleInF(x, z) < ISLE_BEACH + 6) continue;
+    const gx = (isleH(x + 2, z) - isleH(x - 2, z))/4, gz = (isleH(x, z + 2) - isleH(x, z - 2))/4, sl = Math.hypot(gx, gz);
+    if (sl < .5 || !ok(x, z, 6)) continue;
+    const s = rand(.9, 1.6), downhill = Math.atan2(-gx, -gz), y = isleH(x, z);
+    // the model's broad face looks along its +z: turn it downhill, sink it by the height the slope climbs behind it
+    propPut('cliffA', x, y - .9*s - sl*mz*s*.35, z, downhill, s, s*rand(.9, 1.3), s, rand(.82, 1));
+    solid(x, z, mx*s*.6, mx*s*.6, my*s*.85, 'concrete', false, y - .5);
+    n++;
+  }
+  ISLE.cliffs = n;
 }
 // =====================================================================
 // The world beyond the island: mainland mountains on the horizon with a coastal city at their feet, smaller islands

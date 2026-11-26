@@ -338,7 +338,7 @@ function brReset() {
   yaw = Math.atan2(-dir.x, -dir.z); pitch = -.25;
   BR.left = fighters.length;
   brLoops(true);
-  later(1.2, () => { brBanner('CRESTFALL ISLAND', `${fighters.length} PLAYERS · JUMP WITH ${btnName('jump').toUpperCase()}`); say('Welcome to Crestfall Island. Jump when you are ready.', true); });
+  later(1.2, () => { brBanner('BOOM ISLAND', `${fighters.length} PLAYERS · JUMP WITH ${btnName('jump').toUpperCase()}`); say('Welcome to Boom Island. Jump when you are ready.', true); });
 }
 // ---- the plane, jumping, freefall and the parachute ----
 function brJump(f) {
@@ -1392,7 +1392,7 @@ function brBanner(h, s, dur = 2.6) {
 const brClock = s => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s/60)}:${String(s % 60).padStart(2, '0')}`; };
 function brGasLeft() { const ph = BR_GAS.phases[gas.phase]; return (gas.state === 'wait' ? ph[0] : ph[1]) - (now - gas.t0); }
 function brInfoText() {
-  if (BR.state === 'plane' && player.br.st === 'plane') return 'THE PLANE IS CROSSING CRESTFALL ISLAND';
+  if (BR.state === 'plane' && player.br.st === 'plane') return 'THE PLANE IS CROSSING BOOM ISLAND';
   const t = brClock(brGasLeft()), g = gas.phase < BR_GAS.gulagUntil ? 'GULAG OPEN' : '<span class="gasw">GULAG CLOSED</span>';
   return `${gas.state === 'close' ? `<span class="gasw">GAS CLOSING ${t}</span>` : `PHASE ${gas.phase + 1} · CIRCLE CLOSES IN ${t}`} &nbsp;·&nbsp; ${g}`;
 }
@@ -1581,7 +1581,7 @@ function brUiWheel(dy) { if (BR.ui === 'shop') { BR.uiSel = clamp(BR.uiSel + (dy
 // the end screen line
 function brResultLine() {
   const s = BR.stats || {};
-  return `${BR.place === 1 ? (BR.trio ? '<b>#1</b> · Last squad standing on Crestfall Island' : '<b>#1</b> · Last one standing on Crestfall Island') : BR.trio ? `Your squad placed <b>#${BR.place || brSquadsLeft()}</b> of ${Math.ceil(fighters.length/3)}` : `You placed <b>#${BR.place || BR.left}</b> of ${fighters.length}`}<br><span style="opacity:.75;font-size:14px">${s.kills || 0} kills · ${brFmt(s.cash || 0)} found · ${s.boxes || 0} supply boxes · ${s.contracts || 0} contracts${s.gulag === 'won' ? ' · won the Gulag' : ''}</span>`;
+  return `${BR.place === 1 ? (BR.trio ? '<b>#1</b> · Last squad standing on Boom Island' : '<b>#1</b> · Last one standing on Boom Island') : BR.trio ? `Your squad placed <b>#${BR.place || brSquadsLeft()}</b> of ${Math.ceil(fighters.length/3)}` : `You placed <b>#${BR.place || BR.left}</b> of ${fighters.length}`}<br><span style="opacity:.75;font-size:14px">${s.kills || 0} kills · ${brFmt(s.cash || 0)} found · ${s.boxes || 0} supply boxes · ${s.contracts || 0} contracts${s.gulag === 'won' ? ' · won the Gulag' : ''}</span>`;
 }
 // extra pieces made once at load: your parachute (drawn with your view), the Gulag's overtime flag
 function brInitExtras() {
