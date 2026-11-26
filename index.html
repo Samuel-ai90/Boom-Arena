@@ -588,7 +588,7 @@ const MAP_INFO = {
   // the Battle Royale island (island.js): only ever played in Battle Royale
   island: { name: 'Boom Island', desc: 'Battle Royale island, about a kilometre across: a city, towns, an airfield, a port, the Yard, the Outpost, a container depot and Suburbia, ringed by sea.', size: 512, ground: 'island', hills: 0, hdri: 'day',
     sun: [-.5, .55, -.62], sky: [0x2b62b8, 0x86b6e6, 0xffe2bc, 0x6a6650], fog: [0xd2e0ea, .0012], sunCol: [0xfff0d8, 3.3], hemi: [0xb4d0ff, 0x5c5340],
-    grass: 0, noGrass: [], trees: false, pines: 0, puddles: [], br: true, navCs: 1, navTop: 24, doorW: 1.6, chunk: 48, follow: true,
+    grass: 0, noGrass: [], trees: false, pines: 0, puddles: [], br: true, navCs: 1, navTop: 24, doorW: 1.6, chunk: 96, follow: true,
     navSkip: (x, z) => isleInF(x, z) < -4 && !(Math.abs(x - ISLE.gulag.x) < 20 && Math.abs(z - ISLE.gulag.z) < 16),
     spawns: [[0,30],[30,0],[-238,-20],[-150,-18],[0,-200],[200,2],[0,200],[-300,-260],[-306,250],[300,-180],[126,350],[-390,40],[244,-56],[206,210],[-168,140],[-60,350]] },
 };
@@ -2663,7 +2663,7 @@ BUILD.outpost = (o = {}) => {
   railing('x', -3.3, -1.6, 3.25, DY); railing('x', .1, 3.3, 3.25, DY);
   stairRun(-6.6, 3.9, 'x', 1, 1.2, 0, DY, MAT.grate);
   block(0, DY, -2, .6, 5, .6, MAT.yellow, 'metal', { tile: 1 });
-  for (let y = DY + 1; y < DY + 5; y += 1.2) mesh(new THREE.BoxGeometry(1.6, .08, .08), MAT.yellow, 0, y, -2);
+  for (let y = DY + 1; y < DY + 5; y += 1.2) mesh(new THREE.BoxGeometry(.5, .06, .06), MAT.yellow, 0, y, -1.66);   // ladder rungs on the mast's face (they used to stick out past it and float)
   crateStack(1.6, -1.2, 1.4, 1.4, 1.2); sandbags(-1.5, 1.5, 2.4, 'x');
   // control building, joined to the derrick by a catwalk
   building({ cx: 15, cz: 0, w: 8, d: 7, floors: 1, fh: 4.0, ext: MAT.concrete, trim: MAT.concreteDark, floorMat: MAT.walk, roof: 'flat', parapet: MAT.concreteDark, surface: 'concrete',

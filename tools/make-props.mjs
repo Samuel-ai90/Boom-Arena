@@ -11,7 +11,7 @@ import sharp from 'sharp';
 // [poly haven id, output name, triangle budget, options: keep = only the primitives with this material (some files hold
 //  two variants side by side), err = simplifier error allowed]
 const LIST = [
-  ['street_lamp_01', 'real_lamp', 2600],
+  ['street_lamp_01', 'real_lamp', 2600, { keep: 'street_lamp_01' }],
   ['fire_hydrant', 'real_hydrant', 1400, { keep: 'fire_hydrant_aged' }],
   ['metal_trash_can', 'real_trashcan', 1200, { keep: 'metal_trash_can_rust' }],
   ['covered_car', 'real_covered_car', 5000],

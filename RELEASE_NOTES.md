@@ -1,5 +1,13 @@
 # Boom Arena release notes
 
+## 1.7 — one Battle Royale map, real props
+
+- **One map: Boom Island.** The separate small maps are gone; their best layouts are now areas on the island: **The Yard** (north), **Outpost** (east), **Container Depot** (south, the old Dockyard) and **Suburbia** (west), each on its own levelled pad with loot spots and supply boxes, alongside Central City, Westgate Mall, the towns, airfield and port. The game starts in Battle Royale (100 players with bots); the map and mode pickers only offer that. Online play is off for now (Battle Royale is bots only).
+- **Real models instead of boxes:** photo-scanned Poly Haven props (CC0) on the island: street lamps, fire hydrants, street bins, covered cars, two kinds of jersey barrier, wooden and military crates, cardboard boxes, oil drums, fallen trunks and stumps in the woods, rock faces on the steep hills, and scanned boulders in place of the round placeholder rocks. Each is 0.6–5k triangles with 1K textures, drawn instanced (one draw call per model per 40 m cell, far cells hidden by distance, all in the cached shadows). Collision boxes match the models.
+- **Fewer draw calls:** the island's static buildings are merged in 96 m blocks (was 48 m), about 45% fewer draw calls in the towns.
+- **Less glare:** the coloured lens-flare blobs are gone; just a soft glow round the sun and a fainter streak.
+- **Outpost:** the derrick ladder's rungs no longer stick out past the mast (the floating yellow bars).
+
 ## 1.6 — frame rate, input lag, brighter
 
 - **Auto graphics fixed on Macs:** the start-up benchmark timed each preset with a GPU readback after every frame. On Apple's Metal driver that readback costs about 10 ms by itself, so every preset looked twice as slow and Auto always fell to Fastest (no glow, no haze, small shadows: why the model and lighting upgrades were hard to see). It now shows each preset for real, paced by the screen, and keeps the best one that holds your refresh rate. On a 14" M1 Pro at 1920×1080 / 120 Hz the "Sharp" preset (full resolution, 4096 shadows) holds 120 FPS (99% of frames under 9.5 ms).
