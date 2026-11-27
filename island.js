@@ -830,6 +830,199 @@ function isleParkedCars(x0, z0, x1, z1, axis, n) {
   for (let i = 0; i < n; i++) { const t = (i + .5)/n + rand(-.08, .08)/n; if (Math.random() < .3) continue; const x = x0 + (x1 - x0)*t, z = z0 + (z1 - z0)*t; Math.random() < .15 ? van(x, z, axis, Math.floor(Math.random()*6)) : car(x, z, axis, Math.floor(Math.random()*6)); }
 }
 // ---- Crestfall City: a grid of avenues, mid-rise blocks, a plaza, three towers ----
+
+function isleDumpster(x, z, yaw = 0) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = yaw; scene.add(g);
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.15, 1.05), MAT.metalDark); body.position.y = .62; g.add(body);
+  const lid = new THREE.Mesh(new THREE.BoxGeometry(1.74, .08, 1.08), MAT.rust); lid.position.y = 1.24; g.add(lid);
+  const lip = new THREE.Mesh(new THREE.BoxGeometry(1.78, .06, .12), MAT.metal); lip.position.set(0, 1.15, .52); g.add(lip);
+  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; statics.push(o); } });
+  solid(x, z, 1.8, 1.15, 1.3, 'metal', true, 0, { vaultOnly: true });
+}
+function isleBollard(x, z) {
+  mesh(new THREE.CylinderGeometry(.09, .11, .7, 8), MAT.concreteDark, x, .35, z);
+  mesh(new THREE.CylinderGeometry(.1, .1, .06, 8), MAT.metalDark, x, .72, z);
+  solid(x, z, .28, .28, .7, 'concrete', true, 0, { vaultOnly: true });
+}
+function isleManhole(x, z) {
+  const m = mesh(new THREE.CylinderGeometry(.42, .42, .04, 16), MAT.metalDark, x, .03, z, scene, false);
+  m.rotation.x = 0;
+  const ring = mesh(new THREE.TorusGeometry(.4, .03, 6, 16), MAT.rust, x, .05, z, scene, false); ring.rotation.x = Math.PI/2;
+}
+function islePatch(x, z, w, d, yaw) {
+  const m = mesh(new THREE.PlaneGeometry(w, d), MAT.concreteDark, x, .028, z, scene, false);
+  m.rotation.x = -Math.PI/2; m.rotation.z = yaw || (prand(x, z, 3) * 6.28);
+  m.material = m.material; // already shared
+}
+function isleCurbRun(x0, z0, x1, z1) {
+  const ax = Math.abs(x1 - x0) >= Math.abs(z1 - z0) ? 'x' : 'z';
+  const along = ax === 'x' ? (x0 + x1)/2 : (z0 + z1)/2;
+  const c = ax === 'x' ? (z0 + z1)/2 : (x0 + x1)/2;
+  const L = Math.hypot(x1 - x0, z1 - z0);
+  if (L < .4) return;
+  axisBlock(ax, along, 0, c, L, .16, .18, MAT.concreteDark, 'concrete', { tile: 2, vaultOnly: true });
+  // darkened gutter seam just street-side of the curb
+  const gutter = mesh(new THREE.BoxGeometry(ax === 'x' ? L : .32, .02, ax === 'x' ? .32 : L), MAT.rust, ax === 'x' ? along : c, .015, ax === 'x' ? c : along, scene, false);
+}
+function isleTruck(x, z, axis, ci = 0) {
+  const paint = MAT.carPaint[ci % MAT.carPaint.length], along = axis === 'x' ? x : z, c = axis === 'x' ? z : x;
+  axisBox(axis, along - .6, .85, c, 4.6, 1.5, 2.0, paint);
+  axisBox(axis, along + 2.2, .7, c, 1.8, 1.2, 2.0, paint);
+  axisBox(axis, along + 2.2, 1.55, c, 1.5, .55, 1.9, MAT.glassDark);
+  for (const s of [-1, 1]) for (const k of [-2.2, -.4, 2.0]) {
+    const wx = axis === 'x' ? along + k : c + s * 1.05, wz = axis === 'x' ? c + s * 1.05 : along + k;
+    mesh(new THREE.CylinderGeometry(.38, .38, .28, 10), MAT.metalDark, wx, .38, wz).rotation.z = Math.PI/2;
+  }
+  solid(x, z, axis === 'x' ? 6.6 : 2.2, axis === 'z' ? 6.6 : 2.2, 2.4, 'metal', false, 0, { vaultOnly: true });
+}
+function isleBus(x, z, axis) {
+  const along = axis === 'x' ? x : z, c = axis === 'x' ? z : x;
+  axisBox(axis, along, 1.35, c, 8.4, 2.5, 2.4, MAT.carPaint[0] || MAT.metal);
+  axisBox(axis, along + .2, 1.7, c, 7.4, 1.3, 2.42, MAT.glassDark);
+  axisBox(axis, along, .12, c, 8.5, .08, 2.5, MAT.metalDark);
+  for (const s of [-1, 1]) for (const k of [-3.2, -1.1, 1.1, 3.2]) {
+    const wx = axis === 'x' ? along + k : c + s * 1.2, wz = axis === 'x' ? c + s * 1.2 : along + k;
+    mesh(new THREE.CylinderGeometry(.42, .42, .3, 10), MAT.metalDark, wx, .42, wz).rotation.z = Math.PI/2;
+  }
+  solid(x, z, axis === 'x' ? 8.6 : 2.6, axis === 'z' ? 8.6 : 2.6, 2.7, 'metal', false, 0, { vaultOnly: true });
+}
+function isleUtilPole(x, z) {
+  mesh(new THREE.CylinderGeometry(.1, .14, 8.2, 8), MAT.metalDark, x, 4.1, z);
+  mesh(new THREE.BoxGeometry(2.4, .08, .08), MAT.metalDark, x, 7.7, z);
+  mesh(new THREE.BoxGeometry(.3, .5, .2), MAT.metal, x, 6.4, z + .18);
+  solid(x, z, .3, .3, 8.2, 'metal', true, 0, { noMantle: true });
+}
+function isleLatticeTower(x, z, h = 44) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); scene.add(g);
+  const steel = MAT.metalDark, leg = .14, half0 = 2.4, half1 = .7;
+  const nSec = Math.max(6, Math.round(h / 3.4));
+  for (let i = 0; i <= nSec; i++) {
+    const t = i / nSec, y = t * h, half = half0 + (half1 - half0) * t;
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const x0 = sx * (i === 0 ? half0 : half0 + (half1 - half0) * ((i - 1) / nSec));
+      const z0 = sz * (i === 0 ? half0 : half0 + (half1 - half0) * ((i - 1) / nSec));
+      if (i) {
+        const x1 = sx * half, z1 = sz * half, y0 = (i - 1) / nSec * h;
+        const dx = x1 - x0, dy = y - y0, dz = z1 - z0, len = Math.hypot(dx, dy, dz);
+        const m = new THREE.Mesh(new THREE.BoxGeometry(leg, len, leg), steel);
+        m.position.set((x0 + x1)/2, (y0 + y)/2, (z0 + z1)/2);
+        m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx, dy, dz).normalize());
+        g.add(m);
+      }
+    }
+    // square ring + X bracing
+    const yb = y, hlf = half;
+    for (const [dx, dz, sx, sz] of [[hlf*2, 0, 0, 1], [hlf*2, 0, 0, -1], [0, hlf*2, 1, 0], [0, hlf*2, -1, 0]]) {
+      const ring = new THREE.Mesh(new THREE.BoxGeometry(dx || leg, leg, dz || leg), steel);
+      ring.position.set(sx * (dz ? hlf : 0), yb, sz * (dx ? hlf : 0)); g.add(ring);
+    }
+    if (i < nSec) {
+      const y1 = (i + 1) / nSec * h, h2 = half0 + (half1 - half0) * ((i + 1) / nSec);
+      for (const ax of ['x', 'z']) {
+        for (const s of [-1, 1]) {
+          const a0 = s * hlf, a1 = s * h2;
+          const dx = ax === 'x' ? a1 - a0 : 0, dz = ax === 'z' ? a1 - a0 : 0, dy = y1 - yb;
+          // cross X on each face: two diagonals, skip one per face to keep count down
+          const m = new THREE.Mesh(new THREE.BoxGeometry(.07, Math.hypot(a1 - a0, dy) + (ax === 'z' ? Math.abs(0) : 0), .07), steel);
+          const len = Math.hypot(ax === 'x' ? a1 - a0 : 0, dy, ax === 'z' ? a1 - a0 : 0);
+          m.geometry = new THREE.BoxGeometry(.07, len, .07);
+          if (ax === 'x') {
+            m.position.set((a0 + a1)/2, (yb + y1)/2, s * (hlf + h2)/2);
+            m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(a1 - a0, dy, 0).normalize());
+          } else {
+            m.position.set(s * (hlf + h2)/2, (yb + y1)/2, (a0 + a1)/2);
+            m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, dy, a1 - a0).normalize());
+          }
+          g.add(m);
+        }
+      }
+    }
+  }
+  // microwave / radar dishes and a beacon
+  const dishM = new THREE.MeshStandardMaterial({ color: lin(0x8a9098), roughness: .35, metalness: .65 });
+  for (const [dx, dz, ry, sc] of [[.2, .9, .4, 1], [-.6, -.2, 2.2, .75], [.5, -.7, -1.1, .85]]) {
+    const dish = new THREE.Mesh(new THREE.SphereGeometry(1.15 * sc, 14, 8, 0, Math.PI * 2, 0, Math.PI * .42), dishM);
+    dish.position.set(dx, h - 2.4, dz); dish.rotation.set(-.85, ry, 0); g.add(dish);
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(.05, .05, 1.4, 6), steel); arm.position.set(dx, h - 3.2, dz); g.add(arm);
+  }
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(.22, 8, 6), MAT.redLight); lamp.position.y = h + .3; g.add(lamp);
+  g.traverse(o => { if (o.isMesh && o !== lamp) { o.castShadow = true; o.receiveShadow = true; statics.push(o); } });
+  solid(x, z, 1.2, 1.2, h, 'metal', true, 0, { noMantle: true });
+}
+function isleGuardPost(x, z, rot = 0) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rot; scene.add(g);
+  const booth = new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.2, 1.8), MAT.concrete); booth.position.y = 1.1; g.add(booth);
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(2.2, .12, 2.2), MAT.concreteDark); roof.position.y = 2.26; g.add(roof);
+  const win = new THREE.Mesh(new THREE.BoxGeometry(1.1, .55, .06), MAT.glassDark); win.position.set(0, 1.45, .92); g.add(win);
+  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; statics.push(o); } });
+  solid(x, z, 2.0, 2.0, 2.3, 'concrete', false, 0);
+  sandbags(x + Math.cos(rot) * 2.2, z + Math.sin(rot) * 2.2, 2.4, Math.abs(Math.cos(rot)) > .5 ? 'x' : 'z');
+}
+function isleCityDress() {
+  const A = [-96, -48, 0, 48, 96], half = a => a === 0 ? 6 : 4.5;
+  // raised curbs + gutter along every sidewalk / street seam
+  for (let i = 0; i < A.length - 1; i++) for (let j = 0; j < A.length - 1; j++) {
+    const x0 = A[i] + half(A[i]), x1 = A[i + 1] - half(A[i + 1]), z0 = A[j] + half(A[j]), z1 = A[j + 1] - half(A[j + 1]);
+    isleCurbRun(x0 + .2, z0, x1 - .2, z0);
+    isleCurbRun(x0 + .2, z1, x1 - .2, z1);
+    isleCurbRun(x0, z0 + .2, x0, z1 - .2);
+    isleCurbRun(x1, z0 + .2, x1, z1 - .2);
+    // dumpsters in the alley / back of the block, off the sidewalk
+    if ((i + j) % 2 === 0) isleDumpster((x0 + x1)/2 + (i % 2 ? 4 : -4), (z0 + z1)/2, i % 2 ? 0 : 1.57);
+    // bollards at block corners
+    isleBollard(x0 + 1.1, z0 + 1.1); isleBollard(x1 - 1.1, z0 + 1.1);
+    isleBollard(x0 + 1.1, z1 - 1.1); isleBollard(x1 - 1.1, z1 - 1.1);
+  }
+  // manholes, asphalt patches and more parked traffic along the avenues
+  for (const a of A) {
+    for (let t = -90; t <= 90; t += 22) {
+      if (Math.abs(t) < 8) continue;
+      isleManhole(a + (a === 0 ? 1.6 : 0.8), t + (a ? 4 : 0));
+      if (prand(a, t, 1) > .45) islePatch(a + (prand(a, t, 2) - .5) * 3, t + 6, 2.2 + prand(a, t, 3) * 2, .7 + prand(a, t, 4), prand(a, t, 5));
+    }
+    if (Math.abs(a) === 48 || a === 0) {
+      for (const t of [-78, -52, -18, 22, 58, 82]) isleUtilPole(a + half(a) + 1.5, t);
+    }
+  }
+  // vehicles visible on the Central City camera (looking +Z from z=-41.6, x=0)
+  isleBus(-5.8, -8, 'z');
+  isleTruck(6.2, 18, 'z', 2);
+  van(-6.4, 14, 'z', 4);
+  car(6.0, -22, 'z', 1);
+  car(-6.2, -28, 'z', 5);
+  car(5.8, 48, 'z', 3);
+  isleTruck(-6.4, 62, 'z', 4);
+  van(6.2, -62, 'z', 2);
+  isleDumpster(8.4, -32, 0); isleDumpster(-8.6, 8, 1.57);
+  // a couple of mid-block crosswalk refresh already exists at junctions
+}
+function isleMilDress() {
+  const out = islePoi('outpost'), air = islePoi('airfield'), radio = islePoi('radio');
+  if (out) {
+    isleLatticeTower(out.x + 18, out.z + 22, 46);
+    isleLatticeTower(out.x - 24, out.z - 16, 32);
+    isleGuardPost(out.x - 30, out.z + 4, Math.PI/2);
+    isleGuardPost(out.x + 28, out.z - 8, 0);
+    fence('x', out.x - 40, out.x + 40, out.z - 40, 2.4, true);
+    fence('x', out.x - 40, out.x + 40, out.z + 40, 2.4, true);
+    fence('z', out.z - 40, out.z + 40, out.x - 40, 2.4, true);
+    fence('z', out.z - 40, out.z + 40, out.x + 40, 2.4, true);
+    tank(out.x + 8, out.z - 28, 3.4, 7);
+    tank(out.x + 16, out.z - 28, 2.6, 5.5);
+    for (const [x, z, l, a] of [[out.x - 32, out.z + 30, 5, 'x'], [out.x + 32, out.z + 30, 5, 'x'], [out.x, out.z - 36, 6, 'x']]) sandbags(x, z, l, a);
+  }
+  if (air) {
+    isleLatticeTower(air.x + 70, air.z - 10, 40);
+    isleGuardPost(air.x - 100, air.z + 16, 0);
+    isleGuardPost(air.x + 88, air.z + 18, Math.PI);
+    fence('z', air.z - 8, air.z + 28, air.x - 130, 2.2, true);
+    fence('z', air.z - 8, air.z + 28, air.x + 94, 2.2, true);
+  }
+  if (radio) isleLatticeTower(radio.x + 10, radio.z + 8, 28);
+  // a ridge tower east of the city, visible from the overlook
+  isleLatticeTower(86, -140, 36);
+}
+
 function isleCity(P) {
   const A = [-96, -48, 0, 48, 96], E = 104, half = a => a === 0 ? 6 : 4.5;
   for (const a of A) { isleRoad(a, -E, a, E, half(a)*2, 1); isleRoad(-E, a, E, a, half(a)*2, 1); }
@@ -848,6 +1041,7 @@ function isleCity(P) {
   for (const a of [-48, 48]) { isleParkedCars(a - half(a) + 1.2, -90, a - half(a) + 1.2, -54, 'z', 4); isleParkedCars(a + half(a) - 1.2, 54, a + half(a) - 1.2, 90, 'z', 4); isleParkedCars(-90, a + half(a) - 1.2, -54, a + half(a) - 1.2, 'x', 4); isleParkedCars(54, a - half(a) + 1.2, 90, a - half(a) + 1.2, 'x', 4); }
   for (const [x, z, ax] of [[-30, -6.8, 'x'], [30, 6.8, 'x'], [6.8, -72, 'z'], [-6.8, 72, 'z']]) isleBusStop(x, z, ax);
   barrier(0, -20, 3, 'z'); barrier(-20, 2.5, 3, 'x'); van(3, 30, 'z', 1); car(-2.6, -36, 'z', 3); car(36, -2.4, 'x', 2); car(-70, 2.4, 'x', 5);
+  isleCityDress();
 }
 function isleCityBlock(i, j, x0, z0, x1, z1) {
   const w = x1 - x0, d = z1 - z0, cx = (x0 + x1)/2, cz = (z0 + z1)/2, fr = [];
@@ -1278,6 +1472,7 @@ function buildIsland() {
   at('port', p => islePort(p, ISLE_QUAYS[1].c)); at('village', p => isleVillage(p, -ISLE_QUAYS[2].c)); at('light', isleLightPoint);
   for (const p of ISLE_POIS) if (p.arena) isleArena(p);
   isleNetwork();
+  isleMilDress();
   isleCountry();
   isleGulag();
   isleTerrainBuild(); isleSplat();
