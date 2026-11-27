@@ -1881,7 +1881,7 @@ function isleScanTrees(lod) {
           if (isLeaf && mat) {
             mat.color = mat.color || new THREE.Color(1, 1, 1);
             mat.color.multiply(new THREE.Color(0x7a8a5a));
-            mat.alphaTest = Math.max(mat.alphaTest || 0, .48);
+            mat.alphaTest = Math.min(mat.alphaTest || .28, .28);
             mat.alphaToCoverage = true;
             mat.transparent = false;
             mat.side = THREE.DoubleSide;
