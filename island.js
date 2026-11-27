@@ -1499,7 +1499,7 @@ function isleLand() {
         #endif`)
       .replace('#include <project_vertex>', 'vec4 mvPosition = viewMatrix * vec4(wPos, 1.); gl_Position = projectionMatrix * mvPosition;')
       .replace('#include <worldpos_vertex>', 'vec4 worldPosition = vec4(wPos, 1.);');
-    sh.fragmentShader = `uniform sampler2D tH, tSplat, tSand, tRock, tDirt, tLeaf, tAO; varying vec3 vWp;
+    sh.fragmentShader = `uniform sampler2D tH, tSplat, tSand, tRock, tDirt, tLeaf, tAerial, tAO; varying vec3 vWp;
       vec2 hAt(vec2 p) { return texture2D(tH, (p - ${O.toFixed(1)} + .5) / ${N.toFixed(1)}).rg; }
 ` + sh.fragmentShader
       .replace('#include <normal_fragment_begin>', `
@@ -1878,6 +1878,16 @@ function isleScanTrees(lod) {
           const geo = q.geometry.clone().applyMatrix4(q.matrixWorld);
           const mat = q.material, n = ((mat && mat.name) || q.name || '') + '';
           const isLeaf = (mat && (mat.alphaTest > 0 || mat.transparent || mat.alphaMap)) || /leaf|twig|needle|foliage/i.test(n);
+          if (isLeaf && mat) {
+            mat.color = mat.color || new THREE.Color(1, 1, 1);
+            mat.color.multiply(new THREE.Color(0x7a8a5a));
+            mat.alphaTest = Math.max(mat.alphaTest || 0, .48);
+            mat.alphaToCoverage = true;
+            mat.transparent = false;
+            mat.side = THREE.DoubleSide;
+            mat.roughness = Math.max(mat.roughness || 0, .88);
+            mat.metalness = 0;
+          }
           (isLeaf ? leaf : trunk).push({ geo, mat });
         });
         const mergeSafe = list => {

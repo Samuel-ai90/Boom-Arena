@@ -664,7 +664,7 @@ function brTryLoadC130(g) {
     const discMat = brPropDiscMat();
     root.traverse(o => {
       const n = o.name || '';
-      if (/^gear/i.test(n)) o.visible = false;
+      if (/^gear/i.test(n) && !/door/i.test(n)) o.visible = false;
       if (n === 'ramp') o.rotation.x = .32;
       if (o.isMesh) {
         o.castShadow = false; o.receiveShadow = false;
@@ -672,6 +672,13 @@ function brTryLoadC130(g) {
         for (const mat of mats) {
           if (!mat) continue;
           const mn = mat.name || '';
+          if (/tire_rubber|wheel_hub|oleo_chrome|gear_paint|landing_light/i.test(mn)) o.visible = false;
+          if (/^skin$/i.test(mn) || mn === 'skin_plain' || mn === 'spinner') {
+            mat.color.setHex(0x5a6148);
+            mat.metalness = Math.min(mat.metalness, .2);
+            mat.roughness = Math.max(mat.roughness, .62);
+            if (mat.envMapIntensity !== undefined) mat.envMapIntensity = .4;
+          }
           if (/window_glass/i.test(mn)) { mat.transparent = true; mat.opacity = .55; mat.roughness = .08; mat.metalness = .1; }
           if (/nav_light|strobe/i.test(mn)) {
             if (!mat.emissive) mat.emissive = new THREE.Color();
