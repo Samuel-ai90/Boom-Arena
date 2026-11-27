@@ -1496,7 +1496,7 @@ function isleLand() {
         gc -= fract(gc * .5) * 2. * mk;
         vec2 wxz = ctr + gc * cell;
         vec3 wPos = vec3(wxz.x, hAt(wxz).r, wxz.y);
-        if (hAt(wxz).g < 0.) wPos.y = min(wPos.y, -5.);
+        if (hAt(wxz).g < 0.) wPos.y = -8.;
         vWp = wPos;
         #ifdef USE_UV
           vUv = (uvTransform * vec3(wxz / ${scan ? '2.' : '5.'}, 1.)).xy;
@@ -1530,7 +1530,8 @@ function isleLand() {
       c = mix(c, dirt * vec3(.92, .96, .88), sp.g * .72);
       float slope = 1. - normalize(vec3(hAt(vWp.xz - vec2(1., 0.)).r - hAt(vWp.xz + vec2(1., 0.)).r, 2., hAt(vWp.xz - vec2(0., 1.)).r - hAt(vWp.xz + vec2(0., 1.)).r)).y;
       c = mix(c, rock * vec3(.9, .94, .92), max(sp.b, smoothstep(.22, .48, slope) * .9));
-      c = mix(c, sand * (coast < 0. ? .8 : 1.), smoothstep(0., 1., sandK) * .85);
+      if (coast < -0.2) discard;
+      c = mix(c, sand, smoothstep(0., 1., sandK) * (coast < 0. ? 0. : .85));
       c *= 1. - texture2D(tAO, tuv).a * .22;
       float airK = smoothstep(70., 280., length(vWp - cameraPosition)) * smoothstep(28., 150., cameraPosition.y);
       c = mix(c, mix(c, aerial, .72) * vec3(.95, 1.02, .82), airK);
@@ -1539,7 +1540,7 @@ function isleLand() {
       .replace('#include <lights_fragment_end>', 'reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(.20, .26, .16);\n#include <lights_fragment_end>')
       .replace('#include <output_fragment>', 'outgoingLight = max(outgoingLight, vec3(.045, .07, .032));\n#include <output_fragment>');
   };
-  mat.customProgramCacheKey = () => 'isleClip23';
+  mat.customProgramCacheKey = () => 'isleClip24';
   const meshes = [];
   for (let L = 0; L < LV; L++) {
     // a (G+1)² grid of vertices in cell units; levels past the first leave out the middle (the finer level is there)

@@ -1196,8 +1196,10 @@ function updateSun(cx, cz) {
 const flashLight = new THREE.PointLight(lin(0xffb860), 0, 12, 2), FLASH_COL = flashLight.color.clone();
 scene.add(flashLight);
 
-vmScene.add(new THREE.HemisphereLight(lin(0xc8d6ee), lin(0x6a5a40), 1.05));
-vmScene.add(new THREE.AmbientLight(lin(0x8a9098), .28));
+vmScene.add(new THREE.HemisphereLight(lin(0xd8e2f4), lin(0x7a6a50), 1.15));
+vmScene.add(new THREE.AmbientLight(lin(0x9aa2aa), .42));
+{ const k = new THREE.DirectionalLight(lin(0xf0f3f8), 1.25); k.position.set(.55, .95, .65); vmScene.add(k);
+  const f = new THREE.DirectionalLight(lin(0xb8c4c8), .55); f.position.set(-.7, .25, .35); vmScene.add(f); }
 const vmSun = new THREE.DirectionalLight(lin(MAPDEF.sunCol[0]), MAPDEF.sunCol[1]*.92);
 vmScene.add(vmSun, vmSun.target);
 const vmFlash = new THREE.PointLight(lin(0xffb860), 0, 2, 2);
@@ -4208,7 +4210,7 @@ function updateShells(dt) {
 // =====================================================================
 C.brushed = mk(128, 0, (g, s) => { g.fillStyle = '#9a9a9a'; g.fillRect(0, 0, s, s); for (let i = 0; i < 900; i++) { const v = 120 + Math.random()*90 | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(Math.random()*s, Math.random()*s, 6 + Math.random()*40, 1); } });
 const GM = {
-  gun: new THREE.MeshStandardMaterial({ color: lin(0x6a7078), metalness: .48, roughness: .46, roughnessMap: T(C.brushed, 2, 2, false), envMapIntensity: 1.35 }),   // worn gunmetal: readable edges, not crushed black
+  gun: new THREE.MeshStandardMaterial({ color: lin(0xb4bcc4), metalness: .32, roughness: .4, roughnessMap: T(C.brushed, 2, 2, false), envMapIntensity: 1.95 }),   // lighter gunmetal so receiver edges read under ACES
   poly: new THREE.MeshStandardMaterial({ color: lin(0x3a3c42), metalness: .12, roughness: .68, bumpMap: T(C.stipple, 4, 4, false), bumpScale: .002, envMapIntensity: .95 }),
   steel: new THREE.MeshStandardMaterial({ color: lin(0x7c8188), metalness: 1, roughness: .36, roughnessMap: T(C.brushed, 3, 3, false), envMapIntensity: 1.18 }),
   wood: new THREE.MeshStandardMaterial({ map: T(C.wood, 1, 1), roughness: .55, metalness: 0 }),
@@ -4221,12 +4223,12 @@ const GM = {
   glove: new THREE.MeshStandardMaterial({ color: lin(0x2a2b2e), roughness: .85 }),
   sleeve: new THREE.MeshStandardMaterial({ map: T(C.camo, 1, 2), roughness: 1 }),
   cuff: new THREE.MeshStandardMaterial({ color: lin(0x3a3d2c), roughness: 1 }),
-  tube: (() => { const m = new THREE.MeshStandardMaterial({ color: lin(0x2a2d33), metalness: .85, roughness: .38, side: THREE.DoubleSide }); return m; })(),
+  tube: (() => { const m = new THREE.MeshStandardMaterial({ color: lin(0x8a929a), metalness: .4, roughness: .38, side: THREE.DoubleSide, envMapIntensity: 1.7 }); return m; })(),
 };
 
 // scanned worn-metal and polymer relief on the guns (ambientCG Metal032 / Plastic010, colour kept); not on Low / Mobile
 if (window.BOOM_TEX && BOOM_TEX.gun_metal && QUALITY !== 'low' && QUALITY !== 'mobile') {
-  GM.gun.normalMap = pbrTex('gun_metal', 'n', 3); GM.gun.normalScale = new THREE.Vector2(.35, .35); GM.gun.roughnessMap = pbrTex('gun_metal', 'r', 3); GM.gun.roughness = 1.15; GM.gun.needsUpdate = true;   // the scan's roughness averages ~.4
+  GM.gun.normalMap = pbrTex('gun_metal', 'n', 3); GM.gun.normalScale = new THREE.Vector2(.4, .4); GM.gun.roughnessMap = pbrTex('gun_metal', 'r', 3); GM.gun.roughness = .55; GM.gun.needsUpdate = true;   // keep sheen; do not multiply roughness past 1
   GM.poly.normalMap = pbrTex('gun_poly', 'n', 4); GM.poly.normalScale = new THREE.Vector2(.5, .5); GM.poly.roughnessMap = pbrTex('gun_poly', 'r', 4); GM.poly.roughness = 2; GM.poly.bumpMap = null; GM.poly.needsUpdate = true;
 }
 // ---- camos ----
