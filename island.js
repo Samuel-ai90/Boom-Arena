@@ -1636,11 +1636,11 @@ function isleMergeUV(list) {
 function isleOak(seed, leaf, lo = false) {
   const H = 3.2 + (seed % 3)*.4, R = 2.1, base = isleLin(leaf), barkC = isleLin(0x5b4330);
   const wood = [isleTrunk(H, .3, .17, .25, seed, lo)];
-  const clumps = [isleCards(0, H + R*.75, 0, R*(lo ? 1.15 : .95), lo ? 7 : 18, seed, lo)];
+  const clumps = [isleCards(0, H + R*.75, 0, R*(lo ? 1.15 : .95), lo ? 9 : 28, seed, lo)];
   const n = lo ? 3 : 5 + (seed % 3);
   for (let k = 0; k < n; k++) {
     const a = k/n*6.283 + seed, rr = R*(lo ? .7 : rand(.75, 1.05)), y = H + R*(lo ? .45 : rand(.15, .75)), x = Math.cos(a)*rr, z = Math.sin(a)*rr;
-    clumps.push(isleCards(x, y, z, R*(lo ? .85 : rand(.55, .78)), lo ? 4 : 13, seed + k*3.1, lo));
+    clumps.push(isleCards(x, y, z, R*(lo ? .85 : rand(.55, .78)), lo ? 6 : 18, seed + k*3.1, lo));
     if (k % 2 === 0 && !lo) wood.push(isleBranch(0, H*.75, 0, x*.6, y - .3, z*.6, .1));
   }
   const top = H + R*1.75;
@@ -1654,7 +1654,7 @@ function isleOak(seed, leaf, lo = false) {
 // pine: tall trunk and 6-7 drooping, ragged tiers
 function islePine(seed, leaf, lo = false) {
   const H = 8 + (seed % 3)*1.3, base = isleLin(leaf), barkC = isleLin(0x4e3826), tiers = [];
-  const n = lo ? 3 : 6 + (seed % 2);
+  const n = lo ? 5 : 11 + (seed % 2);
   for (let k = 0; k < n; k++) {
     const t = k/n, r = (2.5*(1 - t*.82) + .35)*(lo ? 1.08 : 1), h = 2.3*(1 - t*.35)*(lo ? 1.7 : 1), y0 = 1.9 + t*(H - 2.6);
     const g = lo ? new THREE.ConeGeometry(r, h, 7, 1, true) : new THREE.ConeGeometry(r, h, 18, 3, true), p = g.attributes.position;
@@ -1731,8 +1731,8 @@ function isleForest() {
   const stoneMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .92, metalness: 0 });
   if (window.BOOM_TEX) pbrApply(stoneMat, 'rock_face', { rep: 2 });
   const kinds = [
-    ['oak', isleOak(1, 0x4c7a2a), isleOak(1, 0x4c7a2a, true)], ['oak', isleOak(2, 0x5d8030), isleOak(2, 0x5d8030, true)], ['oak', isleOak(3, 0x3f6b2a), isleOak(3, 0x3f6b2a, true)],
-    ['pine', islePine(1, 0x2f5a2c), islePine(1, 0x2f5a2c, true)], ['pine', islePine(2, 0x3a6331), islePine(2, 0x3a6331, true)], ['pine', islePine(3, 0x284f27), islePine(3, 0x284f27, true)],
+    ['oak', isleOak(1, 0x2c4a1c), isleOak(1, 0x2c4a1c, true)], ['oak', isleOak(2, 0x355422), isleOak(2, 0x355422, true)], ['oak', isleOak(3, 0x243c16), isleOak(3, 0x243c16, true)],
+    ['pine', islePine(1, 0x1c3518), islePine(1, 0x1c3518, true)], ['pine', islePine(2, 0x24401c), islePine(2, 0x24401c, true)], ['pine', islePine(3, 0x173014), islePine(3, 0x173014, true)],
     ['birch', isleBirch(5), isleBirch(5, true)],
   ];
   const near = [], W = -ISLE_T.O - 8, poiNear = (x, z) => ISLE_POIS.some(p => Math.hypot(p.x - x, p.z - z) < p.r*.72);
@@ -1740,13 +1740,13 @@ function isleForest() {
   const tooClose = (x, z, sep) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const l = grid.get(key(x + i*8, z + j*8)); if (l) for (const s of l) if ((s[0] - x)**2 + (s[1] - z)**2 < sep*sep) return true; } return false; };
   const ok = (x, z, sep) => isleInF(x, z) > ISLE_BEACH + 3 && !tooClose(x, z, sep) && isleRoadDist(x, z) > 3 && !isleHardAt(x, z, 3) && !poiNear(x, z) && !queryBoxes(x - 1, z - 1, x + 1, z + 1, near).length;
   // one try per 5 m cell: the chance of a tree depends on forest patches, the hills and the fields
-  for (let gz = -W; gz < W; gz += 5) for (let gx = -W; gx < W; gx += 5) {
-    const x = gx + rand(0, 5), z = gz + rand(0, 5), e = isleInF(x, z); if (e < ISLE_BEACH + 3) continue;
+  for (let gz = -W; gz < W; gz += 4) for (let gx = -W; gx < W; gx += 4) {
+    const x = gx + rand(0, 4), z = gz + rand(0, 4), e = isleInF(x, z); if (e < ISLE_BEACH + 3) continue;
     const hh = isleH(x, z), patch = smooth(vnoise(x*.0055 + 3.1, z*.0055 - 7.7), .5, .62), hill = smooth(hh, 6, 16);
-    const p = Math.max(patch*.62, hill*.5, .025) * (e < 40 ? .5 : 1);
-    if (Math.random() > p || !ok(x, z, 3.4)) continue;
+    const p = Math.max(patch*.78, hill*.62, .04) * (e < 40 ? .55 : 1);
+    if (Math.random() > p || !ok(x, z, 2.6)) continue;
     const pineArea = vnoise(x*.012 + 3, z*.012) > .5 || hh > 20, kind = Math.random() < .1 ? 6 : pineArea ? 3 + Math.floor(Math.random()*3) : Math.floor(Math.random()*3);
-    const s = [x, z, rand(.8, 1.3), kind]; spots.push(s);
+    const s = [x, z, rand(1.05, 1.48), kind]; spots.push(s);
     const k = key(x, z); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(s);
   }
   const planted = (ISLE.plant || []).map(([x, z, sc]) => [x, z, sc, Math.floor(Math.random()*3), true]);
@@ -1821,11 +1821,11 @@ function isleForest() {
 function isleScanTrees(lod) {
   if (typeof boomHas !== 'function' || typeof THREE === 'undefined' || !THREE.GLTFLoader) return;
   const FILES = {
-    // Prefer Poly Haven photogrammetry trees up close. Grab3D oak is stylized and looked like the
-    // old puff-ball placeholders, which is why 1.8's swap was easy to miss in town and on the hills.
-    oak:   ['props/real_tree_a.glb', 'props/real_tree_a_lod.glb', 'props/real_tree_b.glb', 'props/real_tree_b_lod.glb'],
-    pine:  ['props/real_fir.glb',    'props/real_fir_lod.glb',    'props/real_pine.glb',  'props/real_pine_lod.glb'],
-    birch: ['props/real_tree_b.glb', 'props/real_tree_b_lod.glb', 'props/real_tree_a.glb', 'props/real_tree_a_lod.glb'],
+    // 2.3: dense full-canopy trees (Poly Haven fir-twig / bark cards on in-engine trunks).
+    // Replaces the sparse island_tree_01 / sapling photogrammetry that read as dead twigs.
+    oak:   ['props/canopy_oak.glb',    'props/canopy_oak_lod.glb',    'props/canopy_oak_b.glb',  'props/canopy_oak_b_lod.glb'],
+    pine:  ['props/canopy_spruce.glb', 'props/canopy_spruce_lod.glb', 'props/canopy_pine.glb',   'props/canopy_pine_lod.glb'],
+    birch: ['props/canopy_birch.glb',  'props/canopy_birch_lod.glb',  'props/canopy_oak.glb',    'props/canopy_oak_lod.glb'],
   };
   const cache = {};
   const loadOne = (file) => new Promise(res => {
