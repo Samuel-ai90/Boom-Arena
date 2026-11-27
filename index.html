@@ -3342,7 +3342,10 @@ if (MAPDEF.trees || MAPDEF.rocks) {
 bootMark('world+grass+trees');
 bake(statics, scene, MAPDEF.chunk || 0);
 statics.length = 0;   // the merged originals are gone from the scene: let them go
-if (MAPDEF.br) isleCullSetup();
+if (MAPDEF.br) {
+  if (typeof isleHideCoastRing === 'function') isleHideCoastRing();
+  isleCullSetup();
+}
 Math.random = _realRandom;
 scene.updateMatrixWorld(true);
 
@@ -5181,7 +5184,35 @@ function buildGun(model, withArms, skinId, att, lo) {
   g.traverse(o => { if (o.isMesh) { o.castShadow = !withArms; o.receiveShadow = !withArms; } });
   // a reticle only shows to the shooter: on anyone else's gun the lit dot would bloom into a smear across the screen
   if (!withArms) g.traverse(o => { if (o.material === RETICLE.holo || o.material === RETICLE.dot) o.visible = false; });
+  if (withArms) liftViewGun(g);
   return g;
+}
+// First-person guns (especially the realistic M16 GLB) ship with crushed-black
+// albedo. Lift gunmetal so rails, receiver contours and barrel details read
+// under the dimmer viewmodel lighting, without flattening mid-gray furniture.
+function liftViewGun(g) {
+  g.traverse(o => {
+    if (!o.isMesh || !o.material) return;
+    const lift = mat => {
+      if (!mat || !mat.isMeshStandardMaterial) return mat;
+      if (mat.transparent && mat.opacity < .95) return mat;
+      if (mat.userData && mat.userData.vmLift) return mat;
+      const n = mat.clone();
+      const c = n.color || new THREE.Color(1, 1, 1);
+      const lum = .2126 * c.r + .7152 * c.g + .0722 * c.b;
+      if (lum < .14) c.multiplyScalar(Math.min(.16 / Math.max(lum, .003), 10)).add(new THREE.Color(.05, .055, .06));
+      n.color = c;
+      if (n.metalness > .25) n.metalness = Math.min(n.metalness, .4);
+      n.roughness = Math.max(.32, Math.min(n.roughness || .45, .65));
+      n.envMapIntensity = Math.max(n.envMapIntensity || 1, 2.35);
+      n.emissive = new THREE.Color(.14, .15, .16);
+      n.emissiveIntensity = .4;
+      n.userData = Object.assign({}, n.userData, { vmLift: 1 });
+      n.needsUpdate = true;
+      return n;
+    };
+    o.material = Array.isArray(o.material) ? o.material.map(lift) : lift(o.material);
+  });
 }
 bootMark('effects+gun code');
 const vmRoot = new THREE.Group(); vmScene.add(vmRoot);
