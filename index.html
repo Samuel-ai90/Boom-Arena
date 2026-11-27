@@ -1351,7 +1351,7 @@ function containerCanvas(col) {
     }
   });
 }
-C.containers = ['#36586f', '#8c3d2e', '#46603f', '#a6823a'].map(containerCanvas);
+C.containers = ['#2a3a44', '#5a4038', '#3a4634', '#5a5340'].map(containerCanvas);
 C.hazard = mk(256, 0, (g, s) => {
   g.fillStyle = '#f0c030'; g.fillRect(0, 0, s, s); g.fillStyle = '#1d1d1d';
   for (let i = -4; i < 8; i++) { g.beginPath(); g.moveTo(i*64, s); g.lineTo(i*64 + 32, s); g.lineTo(i*64 + 32 + s, 0); g.lineTo(i*64 + s, 0); g.fill(); }
@@ -1388,8 +1388,8 @@ C.stipple = mk(128, 0, (g, s) => { g.fillStyle = '#808080'; g.fillRect(0, 0, s, 
 C.blade = mk(256, 0, (g, s) => {
   for (let i = 0; i < 110; i++) {
     const x = rand(4, s - 4), h = rand(.35, 1) * s, lean = rand(-28, 28), w = rand(1.6, 5.5);
-    const dry = i % 5 === 0, mid = dry ? ['#6a5a28', '#7a6a30', '#8a7438'][i % 3] : ['#2a4a14', '#355818', '#3d641c', '#2c5012'][i % 4];
-    const tip = dry ? '#c4b060' : (i % 4 === 0 ? '#9aaa48' : '#6e8c30');
+    const dry = i % 7 === 0, mid = dry ? ['#4a4630', '#4e4a32', '#555034'][i % 3] : ['#1e3510', '#243c14', '#2a4418', '#1c3010'][i % 4];
+    const tip = dry ? '#6a6840' : (i % 4 === 0 ? '#4a6030' : '#355224');
     const gr = g.createLinearGradient(0, s, 0, s - h);
     gr.addColorStop(0, '#1a280c'); gr.addColorStop(.4, mid); gr.addColorStop(1, tip);
     g.fillStyle = gr; g.beginPath(); g.moveTo(x - w / 2, s); g.quadraticCurveTo(x + lean * .28, s - h * .55, x + lean, s - h); g.quadraticCurveTo(x + lean * .28 + .8, s - h * .55, x + w / 2, s); g.fill();
@@ -1666,7 +1666,7 @@ MAT.bark = new THREE.MeshStandardMaterial({ color: lin(0x5a3e2a), roughness: 1 }
 MAT.leaf = new THREE.MeshStandardMaterial({ color: lin(0x4f7f34), roughness: .9, flatShading: true });
 MAT.leafDark = new THREE.MeshStandardMaterial({ color: lin(0x3c6a2a), roughness: .9, flatShading: true });
 MAT.leafCard = new THREE.MeshStandardMaterial({ map: T(C.leaves, 1, 1), color: lin(0xc8d4b0), roughness: .92, metalness: 0, alphaTest: .38, side: THREE.DoubleSide, envMapIntensity: .45 });
-MAT.carPaint = [0xb02020, 0x2050a0, 0xe8e8e8, 0x2a2a2a, 0x3a7a3a, 0xd8a020].map(c => new THREE.MeshStandardMaterial({ color: lin(c), metalness: .55, roughness: .25 }));
+MAT.carPaint = [0x6a3030, 0x3a4a58, 0xc8c4ba, 0x2a2a2a, 0x3a4a34, 0x8a7040].map(c => new THREE.MeshStandardMaterial({ color: lin(c), metalness: .45, roughness: .38 }));
 MAT.tire = new THREE.MeshStandardMaterial({ color: lin(0x1a1a1a), roughness: .9 });
 MAT.chrome = new THREE.MeshStandardMaterial({ color: lin(0xd0d4d8), metalness: 1, roughness: .15 });
 MAT.headlight = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 3, 2.6) });

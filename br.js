@@ -156,9 +156,9 @@ function brModels() {
   BRM.screen = c => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(2.2) });
   BRM.ammo = Object.fromEntries(Object.entries(BR_AMMO).map(([k, a]) => [k, std(a.hex, { roughness: .55 })]));
   BRM.glow = BR_RAR.map(r => new THREE.SpriteMaterial({ map: TX.spark, color: new THREE.Color(...r.glow), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
-  BRM.beam = BR_RAR.map(r => new THREE.MeshBasicMaterial({ color: new THREE.Color(...r.glow).multiplyScalar(.7), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: .55, side: THREE.DoubleSide }));
+  BRM.beam = BR_RAR.map(r => new THREE.MeshBasicMaterial({ color: new THREE.Color(...r.glow).multiplyScalar(.7), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: .32, side: THREE.DoubleSide }));
   BRM.beamGeo = (() => { const g = new THREE.CylinderGeometry(.06, .14, 2.6, 8, 1, true); g.translate(0, 1.3, 0); return g; })();
-  BRM.tall = (() => { const g = new THREE.CylinderGeometry(.18, .28, 60, 10, 1, true); g.translate(0, 30, 0); return g; })();
+  BRM.tall = (() => { const g = new THREE.CylinderGeometry(.10, .16, 6.5, 10, 1, true); g.translate(0, 3.25, 0); return g; })();
   BRM.canopy = (() => { const g = new THREE.SphereGeometry(2.6, 18, 8, 0, Math.PI*2, 0, Math.PI*.36); g.scale(1, .55, 1.25); return g; })();
   BRM.chute = [0xff6a3d, 0x3da0ff, 0xffd23a, 0x6bd86a, 0xd86bd2, 0xffffff].map(c => new THREE.MeshStandardMaterial({ color: lin(c), roughness: .8, side: THREE.DoubleSide }));
   BRM.lineMat = new THREE.LineBasicMaterial({ color: 0x222222, transparent: true, opacity: .6 });
@@ -637,6 +637,73 @@ function brPlaneModel() {
   return g;
 }
 
+function brPropDiscMat() {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+  const ctx = cv.getContext('2d'), grd = ctx.createRadialGradient(128, 128, 10, 128, 128, 126);
+  grd.addColorStop(0, 'rgba(210,200,180,.15)'); grd.addColorStop(.18, 'rgba(160,150,130,.45)');
+  grd.addColorStop(.55, 'rgba(90,85,75,.55)'); grd.addColorStop(1, 'rgba(40,38,32,0)');
+  ctx.fillStyle = grd; ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 48; i++) {
+    const a = (i / 48) * Math.PI * 2;
+    ctx.strokeStyle = 'rgba(30,28,24,' + (i % 4 ? .07 : .14) + ')';
+    ctx.beginPath(); ctx.moveTo(128, 128); ctx.lineTo(128 + Math.cos(a) * 126, 128 + Math.sin(a) * 126); ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(cv); tex.encoding = THREE.sRGBEncoding;
+  return new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: .88, side: THREE.DoubleSide, depthWrite: false, toneMapped: false });
+}
+function brTryLoadC130(g) {
+  window.__c130Ready = false;
+  const has = typeof boomHas === 'function' ? boomHas('props/c130.glb') : true;
+  if (!has || typeof THREE === 'undefined' || !THREE.GLTFLoader) { window.__c130Ready = true; return; }
+  new THREE.GLTFLoader().load('props/c130.glb', gltf => {
+    const keep = new Set();
+    [...g.children].forEach(c => g.remove(c));
+    g.userData.props = []; g.userData.strobes = [];
+    const root = gltf.scene;
+    root.position.y = -2.9;   // tevy model: wheels at y=0, fuselage ~y=2.9; origin sits mid-body in flight
+    const discMat = brPropDiscMat();
+    root.traverse(o => {
+      const n = o.name || '';
+      if (/^gear/i.test(n)) o.visible = false;
+      if (n === 'ramp') o.rotation.x = .32;
+      if (o.isMesh) {
+        o.castShadow = false; o.receiveShadow = false;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (const mat of mats) {
+          if (!mat) continue;
+          const mn = mat.name || '';
+          if (/window_glass/i.test(mn)) { mat.transparent = true; mat.opacity = .55; mat.roughness = .08; mat.metalness = .1; }
+          if (/nav_light|strobe/i.test(mn)) {
+            if (!mat.emissive) mat.emissive = new THREE.Color();
+            mat.emissive.copy(mat.color);
+            mat.emissiveIntensity = /strobe/i.test(mn) ? .25 : 2.4;
+            mat.toneMapped = false;
+            if (/strobe/i.test(mn)) g.userData.strobes.push(o);
+          }
+        }
+      }
+      if (/^propeller_/.test(n) && !/_mesh$/.test(n)) {
+        g.userData.props.push(o);
+        const disc = new THREE.Mesh(new THREE.CircleGeometry(2.05, 36), discMat);
+        disc.position.z = .55;
+        o.add(disc);
+      }
+    });
+    g.add(root);
+    // nav lights in case the baked emissive is too dim under ACES
+    const nav = (c, x, y, z) => {
+      const m = new THREE.MeshBasicMaterial({ color: c, toneMapped: false });
+      const s = new THREE.Mesh(new THREE.SphereGeometry(.13, 8, 6), m);
+      s.position.set(x, y, z); root.add(s);
+    };
+    nav(0xff2020, -18.6, 3.15, 1.15);
+    nav(0x20ff40,  18.6, 3.15, 1.15);
+    nav(0xffffff, 0, 3.05, 13.4);
+    const strobe = new THREE.Mesh(new THREE.SphereGeometry(.11, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }));
+    strobe.position.set(0, 10.2, -12.6); root.add(strobe); g.userData.strobes.push(strobe);
+    window.__c130Ready = true;
+  }, undefined, err => { console.warn('c130.glb failed, keeping procedural plane', err); window.__c130Ready = true; });
+}
 function brCrateModel(legend) {
   const g = new THREE.Group(), body = legend ? BRM.gold : BRM.olive;
   brBox(1.1, .5, .68, body, 0, .25, 0, g);
@@ -691,7 +758,7 @@ function brInit() {
   if (!MAPDEF.br) return [];
   BR.root = new THREE.Group(); scene.add(BR.root);
   brInitHUD(); brModels(); brSquadPicker();
-  BR.planeMesh = brPlaneModel(); BR.planeMesh.visible = false; BR.root.add(BR.planeMesh);
+  BR.planeMesh = brPlaneModel(); BR.planeMesh.visible = false; BR.root.add(BR.planeMesh); brTryLoadC130(BR.planeMesh);
   // supply boxes, buy-station markers, contract tablets, loadout crates
   BR.crates = ISLE.crates.map((c, i) => ({ ...c, i, open: false, legend: false, mesh: null, openT: 0 }));
   BR.stations = ISLE.stations.map(s => {
@@ -907,10 +974,10 @@ function brCamera(dt) {
   if (!BR.on || !player.br) return;
   const st = player.br.st;
   if (st === 'plane') {
-    const p = BR.plane.pos, d = 34, cp = Math.cos(pitch), dir = BR.plane.dir;
-    camera.position.set(p.x + Math.sin(yaw)*cp*d, p.y + 2.2 - Math.sin(pitch)*d, p.z + Math.cos(yaw)*cp*d);
-    camera.lookAt(p.x + dir.x*2.5, p.y + .3, p.z + dir.z*2.5);
-    if (Math.abs(camera.fov - 66) > .01) { camera.fov = 66; camera.updateProjectionMatrix(); }
+    const p = BR.plane.pos, d = 44, cp = Math.cos(pitch), dir = BR.plane.dir;
+    camera.position.set(p.x + Math.sin(yaw)*cp*d, p.y + 7.5 - Math.sin(pitch)*d, p.z + Math.cos(yaw)*cp*d);
+    camera.lookAt(p.x + dir.x*6, p.y + 1.1, p.z + dir.z*6);
+    if (Math.abs(camera.fov - 60) > .01) { camera.fov = 60; camera.updateProjectionMatrix(); }
     vmRoot.visible = false; sky.position.copy(camera.position);
   } else if (st === 'fall' || st === 'chute') {
     vmRoot.visible = false;
