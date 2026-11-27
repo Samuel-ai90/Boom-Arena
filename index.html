@@ -4808,6 +4808,24 @@ function realGun(g, u, model, lo) {
   const d = realGunDef(model); if (!d) return false;
   const body = new THREE.Group(); body.position.set(...d.off); g.add(body);
   const m = (lo && REAL_GUN_SCENE[d.file + '|lo'] || REAL_GUN_SCENE[d.file]).clone(true); body.add(m);
+  if (!lo) {
+    m.traverse(o => {
+      if (!o.isMesh || !o.material) return;
+      const lift = mat => {
+        if (!mat || !mat.isMeshStandardMaterial || mat.transparent) return mat;
+        const n = mat.clone();
+        n.envMapIntensity = Math.max(n.envMapIntensity || 1, 2.4);
+        if (n.metalness > .2) n.metalness = Math.min(n.metalness, .38);
+        n.roughness = Math.max(.28, Math.min(.62, n.roughness || .4));
+        if (n.color) n.color.multiplyScalar(1.85).add(new THREE.Color(.07, .075, .08));
+        n.emissive = (n.emissive || new THREE.Color()).clone().add(new THREE.Color(.16, .17, .18));
+        n.emissiveIntensity = Math.max(n.emissiveIntensity || 0, .28);
+        n.needsUpdate = true;
+        return n;
+      };
+      o.material = Array.isArray(o.material) ? o.material.map(lift) : lift(o.material);
+    });
+  }
   g.updateMatrixWorld(true);
   u.mag = null;
   if (d.mag) {   // the magazine on its own pivot (top of the mag): reloads drop it out, an extended mag stretches down
