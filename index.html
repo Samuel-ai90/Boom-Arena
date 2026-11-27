@@ -1196,7 +1196,8 @@ function updateSun(cx, cz) {
 const flashLight = new THREE.PointLight(lin(0xffb860), 0, 12, 2), FLASH_COL = flashLight.color.clone();
 scene.add(flashLight);
 
-vmScene.add(new THREE.HemisphereLight(lin(0xbcd2ff), lin(0x5d4a33), 0.62));
+vmScene.add(new THREE.HemisphereLight(lin(0xc8d6ee), lin(0x6a5a40), 1.05));
+vmScene.add(new THREE.AmbientLight(lin(0x8a9098), .28));
 const vmSun = new THREE.DirectionalLight(lin(MAPDEF.sunCol[0]), MAPDEF.sunCol[1]*.92);
 vmScene.add(vmSun, vmSun.target);
 const vmFlash = new THREE.PointLight(lin(0xffb860), 0, 2, 2);
@@ -1663,9 +1664,9 @@ MAT.rustWall = heightAO(stdMat(containerCanvas('#8a5a3a'), 1, { roughness: .7, m
 MAT.pipe = heightAO(new THREE.MeshStandardMaterial({ color: lin(0x9a6a3a), metalness: .6, roughness: .45 }));
 MAT.yellow = heightAO(new THREE.MeshStandardMaterial({ color: lin(0x7a7248), roughness: .62, metalness: .35 }));
 MAT.bark = new THREE.MeshStandardMaterial({ color: lin(0x5a3e2a), roughness: 1 });
-MAT.leaf = new THREE.MeshStandardMaterial({ color: lin(0x4f7f34), roughness: .9, flatShading: true });
-MAT.leafDark = new THREE.MeshStandardMaterial({ color: lin(0x3c6a2a), roughness: .9, flatShading: true });
-MAT.leafCard = new THREE.MeshStandardMaterial({ map: T(C.leaves, 1, 1), color: lin(0xc8d4b0), roughness: .92, metalness: 0, alphaTest: .38, side: THREE.DoubleSide, envMapIntensity: .45 });
+MAT.leaf = new THREE.MeshStandardMaterial({ color: lin(0x4f7f34), roughness: .9, flatShading: true, emissive: lin(0x1c2a12), emissiveIntensity: .22 });
+MAT.leafDark = new THREE.MeshStandardMaterial({ color: lin(0x3c6a2a), roughness: .9, flatShading: true, emissive: lin(0x1c2a12), emissiveIntensity: .22 });
+MAT.leafCard = new THREE.MeshStandardMaterial({ map: T(C.leaves, 1, 1), color: lin(0xc8d4b0), roughness: .92, metalness: 0, alphaTest: .48, transparent: false, depthWrite: true, side: THREE.DoubleSide, envMapIntensity: .45, emissive: lin(0x1c2a12), emissiveIntensity: .22 });
 MAT.carPaint = [0x6a3030, 0x3a4a58, 0xc8c4ba, 0x2a2a2a, 0x3a4a34, 0x8a7040].map(c => new THREE.MeshStandardMaterial({ color: lin(c), metalness: .45, roughness: .38 }));
 MAT.tire = new THREE.MeshStandardMaterial({ color: lin(0x1a1a1a), roughness: .9 });
 MAT.chrome = new THREE.MeshStandardMaterial({ color: lin(0xd0d4d8), metalness: 1, roughness: .15 });
@@ -4207,8 +4208,8 @@ function updateShells(dt) {
 // =====================================================================
 C.brushed = mk(128, 0, (g, s) => { g.fillStyle = '#9a9a9a'; g.fillRect(0, 0, s, s); for (let i = 0; i < 900; i++) { const v = 120 + Math.random()*90 | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(Math.random()*s, Math.random()*s, 6 + Math.random()*40, 1); } });
 const GM = {
-  gun: new THREE.MeshStandardMaterial({ color: lin(0x3a3e46), metalness: .82, roughness: .4, roughnessMap: T(C.brushed, 2, 2, false), envMapIntensity: 1.22 }),   // HDRI IBL: worn metal picks up the sky
-  poly: new THREE.MeshStandardMaterial({ color: lin(0x1d1e22), metalness: .1, roughness: .7, bumpMap: T(C.stipple, 4, 4, false), bumpScale: .002, envMapIntensity: .78 }),
+  gun: new THREE.MeshStandardMaterial({ color: lin(0x6a7078), metalness: .48, roughness: .46, roughnessMap: T(C.brushed, 2, 2, false), envMapIntensity: 1.35 }),   // worn gunmetal: readable edges, not crushed black
+  poly: new THREE.MeshStandardMaterial({ color: lin(0x3a3c42), metalness: .12, roughness: .68, bumpMap: T(C.stipple, 4, 4, false), bumpScale: .002, envMapIntensity: .95 }),
   steel: new THREE.MeshStandardMaterial({ color: lin(0x7c8188), metalness: 1, roughness: .36, roughnessMap: T(C.brushed, 3, 3, false), envMapIntensity: 1.18 }),
   wood: new THREE.MeshStandardMaterial({ map: T(C.wood, 1, 1), roughness: .55, metalness: 0 }),
   accent: new THREE.MeshStandardMaterial({ color: lin(0xff7a1a), metalness: .3, roughness: .45 }),

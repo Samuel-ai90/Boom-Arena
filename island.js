@@ -518,7 +518,8 @@ function isleStrip(x0, z0, x1, z1, w, mat, lift, tile) {
   const p = g.attributes.position, uv = g.attributes.uv;
   for (let i = 0; i < p.count; i++) {
     const a = p.getX(i), b = -p.getZ(i), x = (x0 + x1)/2 + ux*b - uz*a, z = (z0 + z1)/2 + uz*b + ux*a;   // (a rotation: a mirror would turn the strip face-down)
-    p.setXYZ(i, x, isleH(x, z) + lift, z); uv.setXY(i, (a + w/2)/tile, (b + len/2)/tile);
+    const e = isleIn(x, z), yy = e < 0 ? Math.max(-8, e*1.1 - .3) : isleH(x, z) + lift;
+    p.setXYZ(i, x, yy, z); uv.setXY(i, (a + w/2)/tile, (b + len/2)/tile);
   }
   g.computeVertexNormals();
   const m = new THREE.Mesh(g, mat); m.receiveShadow = true; scene.add(m); statics.push(m);
@@ -1328,7 +1329,7 @@ function isleTerrainBuild() {
   for (const p of ISLE_POIS) { const r = p.r + 3; for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) if (i*i + j*j <= r*r) mark(p.x + i, p.z + j, p.y); }
   for (const [a0, b0, a1, b1, y] of ISLE.hard) for (let z = Math.floor(b0 - 3); z <= b1 + 3; z++) for (let x = Math.floor(a0 - 3); x <= a1 + 3; x++) mark(x, z, y || 0);
   for (const s of ISLE.stations) for (let z = -4; z <= 4; z++) for (let x = -4; x <= 4; x++) mark(s.kx + x, s.kz + z, s.ky || 0);
-  for (let k = 0; k < NN; k++) if (E[k] < ISLE_BEACH + 2) { fix[k] = 1; F[k] = 0; }
+  for (let k = 0; k < NN; k++) if (E[k] >= 0 && E[k] < ISLE_BEACH + 2) { fix[k] = 1; F[k] = 0; }
   // bevel: keep only a tight level core so pads meet hills as sloped embankments, not 90° walls
   { const core = new Uint8Array(fix), BAND = 16, KEEP = 5;
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
@@ -1364,6 +1365,8 @@ function isleTerrainBuild() {
     for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) { const k = j*N + i; t[k] = (h[k]*4 + h[k - 1] + h[k + 1] + h[k - N] + h[k + N])/8; }
     for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) { const k = j*N + i; if (!fix[k]) h[k] = t[k]; }
   }
+  // ocean cells were being left at y=0 (a 75 cm sandbar / ring-road above the sea). Drop them to the sea floor.
+  for (let k = 0; k < NN; k++) if (E[k] < 0) h[k] = Math.max(-8, E[k]*1.1 - .3);
   let mx = 0; for (let k = 0; k < NN; k++) mx = Math.max(mx, h[k]);
   ISLE_T.h = h; ISLE_T.max = mx + .1;
   // for the GPU: height (with the sea floor dropping away off the beach) and distance inside the coast, as half floats
@@ -1493,6 +1496,7 @@ function isleLand() {
         gc -= fract(gc * .5) * 2. * mk;
         vec2 wxz = ctr + gc * cell;
         vec3 wPos = vec3(wxz.x, hAt(wxz).r, wxz.y);
+        if (hAt(wxz).g < 0.) wPos.y = min(wPos.y, -5.);
         vWp = wPos;
         #ifdef USE_UV
           vUv = (uvTransform * vec3(wxz / ${scan ? '2.' : '5.'}, 1.)).xy;
@@ -1762,8 +1766,8 @@ function isleLodSet(mine, mats, cols, hiGeo, loGeo, mat, hiTrunk, loTrunk, trunk
 // rest a light version of the same tree; which is which is sorted again as you move.
 function isleForest() {
   const F = isleFoliageTex();
-  const leafMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8, metalness: 0, map: F.leaf, alphaTest: .5, alphaToCoverage: true, side: THREE.DoubleSide });
-  const needleMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .85, metalness: 0, map: F.needle, alphaTest: .5, alphaToCoverage: true, side: THREE.DoubleSide });
+  const leafMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8, metalness: 0, map: F.leaf, alphaTest: .48, transparent: false, depthWrite: true, side: THREE.DoubleSide, emissive: new THREE.Color(0x1c2a12), emissiveIntensity: .28 });
+  const needleMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .85, metalness: 0, map: F.needle, alphaTest: .48, transparent: false, depthWrite: true, side: THREE.DoubleSide, emissive: new THREE.Color(0x1c2a12), emissiveIntensity: .28 });
   const barkMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
   if (window.BOOM_TEX) { pbrApply(barkMat, 'bark_brown_02', { rep: 1 }); barkMat.color.setRGB(2.2, 2.1, 2); }   // (the trunks' own darker colours multiply in)
   const stoneMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .92, metalness: 0 });
@@ -1880,13 +1884,16 @@ function isleScanTrees(lod) {
           const isLeaf = (mat && (mat.alphaTest > 0 || mat.transparent || mat.alphaMap)) || /leaf|twig|needle|foliage/i.test(n);
           if (isLeaf && mat) {
             mat.color = mat.color || new THREE.Color(1, 1, 1);
-            mat.color.multiply(new THREE.Color(0x7a8a5a));
-            mat.alphaTest = Math.min(mat.alphaTest || .28, .28);
-            mat.alphaToCoverage = true;
+            mat.alphaTest = .48;
             mat.transparent = false;
+            mat.depthWrite = true;
+            mat.alphaToCoverage = false;
             mat.side = THREE.DoubleSide;
             mat.roughness = Math.max(mat.roughness || 0, .88);
             mat.metalness = 0;
+            if (mat.envMapIntensity === undefined || mat.envMapIntensity < .4) mat.envMapIntensity = .45;
+            mat.emissive = new THREE.Color(0x1c2a12);
+            mat.emissiveIntensity = .28;
           }
           (isLeaf ? leaf : trunk).push({ geo, mat });
         });

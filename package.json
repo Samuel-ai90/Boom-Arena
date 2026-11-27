@@ -1,6 +1,6 @@
 {
   "name": "boom-arena",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Boom Arena: an installed first-person shooter for Mac and Windows (Electron), with bot matches built in and online matches run by a Node server",
   "private": true,
   "main": "desktop/main.js",
