@@ -1,5 +1,15 @@
 # Boom Arena release notes
 
+## 2.2.0 — terrain, sky and lighting
+
+Layer 3 of the visual overhaul: Boom Island's ground, roads, ocean, sky, and sunlight are upgraded so the island stays readable from the drop plane and up close. Buildings, trees, and VFX are unchanged and come next in Layer 4.
+
+- **No more black island:** Distant terrain no longer falls to a near-black disc from 300 m. A leftover grass AO map was being sampled at a dummy UV for the whole clipmap (crushing indirect light), post SSAO was darkening the island from altitude, and the lighting floor was too weak for ACES. AO is disabled on the land mesh, SSAO fades out with camera height, and a muted olive floor keeps shade readable without washing out splat color.
+- **Terrain shading:** Slope-based rock on steep hills, brighter splat mixes (dry ochre, muted olive grass, dusty earth near roads), and a distance albedo lift so the island reads clearly from the C-130. Grass-card mipmaps bleed blade color into transparent neighbors, so close-up gaps show tan earth instead of black fringes.
+- **Roads and water:** Dirt-track shoulders sit under the paved strip with stronger polygon offset, so markings stay crisp with no z-fighting. The sea uses a deeper teal, fresnel horizon, shallow/deep mix from the coast map, and a cheap wave so the coastline holds up from the plane and from the hills.
+- **Sky and clouds:** A grounded sky dome replaces the pale wash — deeper upper blue, warm/cool horizon scatter, layered multi-scale clouds with lit tops and shaded undersides, and a clean sun disc with a restrained halo. Island sky/HDRI mix is lowered so the procedural clouds show through. Aerial haze still starts past ~80–280 m, so midground stays clear.
+- **Sun and bounce:** Warmer, slightly stronger sun, cooler sky-hemisphere fill, and warmer ground bounce, so hills, trees, and buildings keep crisp sunlit highlights and cool, readable (never crushed-black) shadows. No extra bloom or orange cinematic grade.
+
 ## 2.1.0 — C-130 drop aircraft
 
 Layer 2 of the visual overhaul: the blocky drop plane is replaced with a C-130 Hercules-style tactical transport. Terrain, sky, buildings, and vegetation are unchanged and come next in Layer 3.

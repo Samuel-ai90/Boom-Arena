@@ -92,9 +92,9 @@ function isleMats() {
   MI.hullRed = new THREE.MeshStandardMaterial({ color: lin(0xa8322a), roughness: .5, metalness: .2 });
   MI.pine = new THREE.MeshStandardMaterial({ color: lin(0xffffff), roughness: .95, flatShading: true });
   MI.dirtRoad = stdMat(C.sand, 1, { color: lin(0x8c7a64), roughness: 1, normal: 2, rough: [1, -.1] });
-  MI.dirtRoad.polygonOffset = true; MI.dirtRoad.polygonOffsetFactor = -1;
+  MI.dirtRoad.polygonOffset = true; MI.dirtRoad.polygonOffsetFactor = -2; MI.dirtRoad.polygonOffsetUnits = -2;
   MI.road = stdMat(C.asphalt, 1, { roughness: .9, normal: 1.4, rough: [.98, -.3] });
-  MI.road.polygonOffset = true; MI.road.polygonOffsetFactor = -1;
+  MI.road.polygonOffset = true; MI.road.polygonOffsetFactor = -3; MI.road.polygonOffsetUnits = -2;
   MI.pave = stdMat(C.tiles, 1, { roughness: .85, normal: 3, rough: [.95, -.35] });
   MI.pave.polygonOffset = true; MI.pave.polygonOffsetFactor = -1;
   MI.quay = stdMat(C.concrete, 1, { roughness: .9, color: lin(0xb9b6ae), normal: 2.5, rough: [1, -.3] });
@@ -527,7 +527,8 @@ function isleStrip(x0, z0, x1, z1, w, mat, lift, tile) {
 function isleRoadsDrape() {
   for (const r of ISLE.roads) {
     const { x0, z0, x1, z1, w, asph } = r, len = Math.hypot(x1 - x0, z1 - z0), ux = (x1 - x0)/len, uz = (z1 - z0)/len, e = w*.25;
-    isleStrip(x0 - ux*e, z0 - uz*e, x1 + ux*e, z1 + uz*e, w, asph ? MI.road : MI.dirtRoad, asph ? .05 : .04, 6);
+    isleStrip(x0 - ux*e, z0 - uz*e, x1 + ux*e, z1 + uz*e, w + 2.4, MI.dirtRoad, .02, 7);   // worn dirt shoulders
+    isleStrip(x0 - ux*e, z0 - uz*e, x1 + ux*e, z1 + uz*e, w, asph ? MI.road : MI.dirtRoad, asph ? .06 : .045, 6);
     if (!asph) continue;
     for (let t = 3; t < len - 2; t += 5) { const cx = x0 + ux*t, cz = z0 + uz*t; isleStrip(cx - ux*1.1, cz - uz*1.1, cx + ux*1.1, cz + uz*1.1, .16, MAT.paintY, .07, 2); }   // dashed center line
     for (const sd of [-1, 1]) { const ox = -uz*(w/2 - .35)*sd, oz = ux*(w/2 - .35)*sd; isleStrip(x0 + ox, z0 + oz, x1 + ox, z1 + oz, .12, MAT.paintW, .065, 2); }   // edge lines
@@ -1231,6 +1232,7 @@ function buildIsland() {
   islePylons([[290, 250], [228, 252], [166, 246], [124, 200], [112, 140]]);
   isleForest();
   isleLand();
+  isleSeaShade();
   isleHorizon();
   ISLE.pois = ISLE_POIS;
 }
@@ -1265,6 +1267,34 @@ function isleNetwork() {
 // =====================================================================
 // Terrain: rolling hills between the towns. Every town, road and building pad stays perfectly level (so the
 // buildings sit right and play the same); the hills rise from them no steeper than you can walk, and fade out
+
+// ocean: deeper colour offshore, turquoise shallows, fresnel toward the horizon (cheap; no extra draw calls)
+function isleSeaShade() {
+  const sea = MI.sea;
+  if (!sea || !ISLE_T.tex) return;
+  sea.color.copy(lin(0x174e5c));
+  sea.roughness = .1;
+  sea.envMapIntensity = 1.45;
+  sea.onBeforeCompile = sh => {
+    sh.uniforms.tHSea = { value: ISLE_T.tex };
+    sh.uniforms.time = (typeof grassTime !== 'undefined') ? grassTime : { value: 0 };
+    sh.vertexShader = 'varying vec3 vSeaW;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvSeaW = worldPosition.xyz;');
+    const O = ISLE_T.O.toFixed(1), Nn = ISLE_T.N.toFixed(1);
+    sh.fragmentShader = 'uniform sampler2D tHSea; uniform float time; varying vec3 vSeaW;\n'
+      + 'vec2 seaH(vec2 p) { return texture2D(tHSea, (p - ' + O + ' + .5) / ' + Nn + ').rg; }\n'
+      + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      float e = seaH(vSeaW.xz).g;
+      float shallow = smoothstep(-24., 1.2, e);
+      vec3 deep = diffuseColor.rgb * vec3(.42, .62, .78);
+      vec3 sho = vec3(.16, .38, .4);
+      float fres = pow(1. - clamp(normalize(cameraPosition - vSeaW).y, 0., 1.), 3.1);
+      float w = sin(vSeaW.x * .11 + time * .55) * cos(vSeaW.z * .09 + time * .4);
+      diffuseColor.rgb = mix(deep, sho, shallow * .8);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.52, .66, .7), fres * (.32 + .06 * w));`);
+  };
+  sea.customProgramCacheKey = () => 'isleSea';
+  sea.needsUpdate = true;
+}
 // toward the beaches. A 1 m height grid drives the ground mesh, the grass, physics, line of sight and bots.
 // =====================================================================
 const ISLE_T = { N: 1025, O: -512, h: null, e: null, max: 0, tex: null, splat: null, ao: { value: (() => { const t = new THREE.DataTexture(new Uint8Array(4), 1, 1); t.needsUpdate = true; return t; })() } };
@@ -1403,10 +1433,11 @@ function isleRockTex() {
 function isleLand() {
   const N = ISLE_T.N, O = ISLE_T.O, rockC = isleRockTex();
   const mat = stdMat(C.grass, 1, { roughness: .95, bumpScale: .04, normal: 1.1, rough: [1, -.1] });
-  mat.emissive = new THREE.Color(.2, .24, .1); mat.emissiveIntensity = 1;
+  mat.emissive = lin(0x2c3a18); mat.emissiveIntensity = .16;   // slight fill only; distance lift keeps the island readable from the air
   const scan = !!(window.BOOM_TEX && BOOM_TEX.leafy_grass);   // photo-scanned ground (textures.js) when it's there
   let sandTex = T_(C.sand), rockTex = T_(rockC), dirtTex = T_(C.sand), leafTex = dirtTex;
-  if (scan) { pbrApply(mat, 'leafy_grass', { tint: 0xc4cc88 }); sandTex = pbrTex('coast_sand_01', 'd', 1); rockTex = pbrTex('rock_face', 'd', 1); dirtTex = pbrTex('gravel_road', 'd', 1); leafTex = pbrTex('forest_leaves_02', 'd', 1); }
+  if (scan) { pbrApply(mat, 'leafy_grass', { tint: 0xc4d08c }); sandTex = pbrTex('coast_sand_01', 'd', 1); rockTex = pbrTex('rock_face', 'd', 1); dirtTex = pbrTex('gravel_road', 'd', 1); leafTex = pbrTex('forest_leaves_02', 'd', 1); }
+  mat.aoMap = null; mat.aoMapIntensity = 0;   // grass AO was sampled at a single dummy UV and could crush the whole island to black
   function T_(c) { const t = T(c, 1); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; }
   const G = 256, LV = 4, morph = [[80, 116], [170, 244], [380, 500], [1e5, 1e5]];
   mat.onBeforeCompile = sh => {
@@ -1444,23 +1475,27 @@ function isleLand() {
       float coast = hAt(vWp.xz).g, sandK = 1. - clamp((coast - ${(ISLE_BEACH - 2.5).toFixed(1)}) / 4., 0., 1.);
       ${scan ? `diffuseColor.rgb = mix(diffuseColor.rgb, sRGBToLinear(texture2D(map, vUv*.29 + vec2(.37, .11))).rgb * diffuse, .42);   // a second, larger sample hides the tiling` : ''}
       vec3 g = diffuseColor.rgb;
-      vec3 dry = g * vec3(1.32, 1.08, .55) + vec3(.03, .02, 0.);
+      vec3 dry = g * vec3(1.38, 1.16, .62) + vec3(.05, .035, .01);   // muted ochre patches
       ${scan ? `vec3 dirt = mix(sRGBToLinear(texture2D(tLeaf, vWp.xz * .4)).rgb, sRGBToLinear(texture2D(tDirt, vWp.xz * .33)).rgb, smoothstep(.35, .65, sp.a));
       vec3 rock = sRGBToLinear(texture2D(tRock, vWp.xz * .2)).rgb;
-      vec3 sand = sRGBToLinear(texture2D(tSand, vWp.xz * .4)).rgb;` : `vec3 dirt = sRGBToLinear(texture2D(tDirt, vWp.xz * .21)).rgb * vec3(.66, .5, .36);
-      vec3 rock = sRGBToLinear(texture2D(tRock, vWp.xz * .11)).rgb * vec3(.46, .42, .37);
-      vec3 sand = sRGBToLinear(texture2D(tSand, vWp.xz * .17)).rgb * vec3(1.08, 1., .9);`}
-      vec3 c = mix(g, dry, sp.r * ${scan ? '.22' : '.85'});
-      c *= 1.08 + .16 * sp.a;                                 // soft patches, kept bright enough that dirt/forest never goes black
-      c = mix(c, dirt * vec3(1.15, 1.12, 1.05), sp.g * .7);
-      c = mix(c, rock, sp.b);
-      c = mix(c, sand * (coast < 0. ? .8 : 1.), smoothstep(0., 1., sandK));
-      c *= 1. - texture2D(tAO, tuv).a * .28;                  // light contact shadows; 0.75 made yards and forests look black
-      c *= 1.12;                                              // lift the whole island so it reads in sunlight and from the drop plane
+      vec3 sand = sRGBToLinear(texture2D(tSand, vWp.xz * .4)).rgb;` : `vec3 dirt = sRGBToLinear(texture2D(tDirt, vWp.xz * .21)).rgb * vec3(.78, .62, .46);
+      vec3 rock = sRGBToLinear(texture2D(tRock, vWp.xz * .11)).rgb * vec3(.58, .54, .48);
+      vec3 sand = sRGBToLinear(texture2D(tSand, vWp.xz * .17)).rgb * vec3(1.1, 1.02, .9);`}
+      vec3 c = mix(g, dry, sp.r * ${scan ? '.28' : '.8'});
+      c *= 1.14 + .18 * sp.a;                                 // macro variation, kept bright enough that dirt/forest never goes black
+      c = mix(c, dirt * vec3(1.22, 1.16, 1.06), sp.g * .62);
+      // slope-based rock/cliff on steeper hills (computed here: nW itself is declared later, in normal_fragment_begin)
+      float slope = 1. - normalize(vec3(hAt(vWp.xz - vec2(1., 0.)).r - hAt(vWp.xz + vec2(1., 0.)).r, 2., hAt(vWp.xz - vec2(0., 1.)).r - hAt(vWp.xz + vec2(0., 1.)).r)).y;
+      c = mix(c, rock * vec3(1.08, 1.04, 1.0), max(sp.b, smoothstep(.2, .42, slope) * .9));
+      c = mix(c, sand * (coast < 0. ? .85 : 1.), smoothstep(0., 1., sandK));
+      c *= 1. - texture2D(tAO, tuv).a * .2;
+      // from the drop plane the midtones must stay olive/ochre, never crushed to black
+      float airK = smoothstep(70., 260., length(vWp - cameraPosition)) * smoothstep(30., 160., cameraPosition.y);
+      c = mix(c, c * vec3(1.12, 1.28, 1.06) + vec3(.02, .045, .02), airK);
       diffuseColor.rgb = c;`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, .8, sp.b);')
-      .replace('#include <lights_fragment_end>', 'reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(.55, .6, .42);\n#include <lights_fragment_end>')
-      .replace('#include <output_fragment>', 'outgoingLight = max(outgoingLight, diffuseColor.rgb * vec3(.32, .36, .22));\n#include <output_fragment>');
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, mix(.92, .62, clamp(slope, 0., 1.)), max(sp.b, smoothstep(.2, .42, slope)));')
+      .replace('#include <lights_fragment_end>', 'reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(.42, .48, .36);\n#include <lights_fragment_end>')
+      .replace('#include <output_fragment>', 'outgoingLight = max(outgoingLight, vec3(.16, .28, .11));\n#include <output_fragment>');
   };
   mat.customProgramCacheKey = () => 'isleClip';
   const meshes = [];

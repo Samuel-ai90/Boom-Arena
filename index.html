@@ -587,7 +587,7 @@ const MAP_INFO = {
     spawns: [[-18,-18],[18,-18],[-18,18],[18,18],[0,-19],[0,19],[-19,-8],[19,8]], spread: 1.2 },
   // the Battle Royale island (island.js): only ever played in Battle Royale
   island: { name: 'Boom Island', desc: 'Battle Royale island, about a kilometre across: a city, towns, an airfield, a port, the Yard, the Outpost, a container depot and Suburbia, ringed by sea.', size: 512, ground: 'island', hills: 0, hdri: 'day',
-    sun: [-.5, .55, -.62], sky: [0x2b62b8, 0x86b6e6, 0xffe2bc, 0x6a6650], fog: [0xd2e0ea, .0012], sunCol: [0xfff0d8, 3.3], hemi: [0xb4d0ff, 0x5c5340],
+    sun: [-.48, .46, -.66], sky: [0x1a4a96, 0x5a9ad0, 0xe3c8a4, 0x5e5a48], fog: [0xc8d8e6, .001], sunCol: [0xfff1d6, 3.15], hemi: [0xb7d2ff, 0x6a5840],
     grass: 0, noGrass: [], trees: false, pines: 0, puddles: [], br: true, navCs: 1, navTop: 24, doorW: 1.6, chunk: 96, follow: true,
     navSkip: (x, z) => isleInF(x, z) < -4 && !(Math.abs(x - ISLE.gulag.x) < 20 && Math.abs(z - ISLE.gulag.z) < 16),
     spawns: [[0,30],[30,0],[-238,-20],[-150,-18],[0,-200],[200,2],[0,200],[-300,-260],[-306,250],[300,-180],[126,350],[-390,40],[244,-56],[206,210],[-168,140],[-60,350]] },
@@ -857,9 +857,9 @@ const FinalShader = {
   uniforms: { tDiffuse:{value:null}, tAO:{value:null}, aoK:{value:0}, exposure:{value:1.08}, hurt:{value:0}, time:{value:0}, texel:{value:new THREE.Vector2(1/1920, 1/1080)},
     sunUv:{value:new THREE.Vector2(.5, .5)}, flare:{value:0}, ads:{value:0}, sharp:{value:sharpFor(pixelRatio)}, grain:{value:EXTREME ? .004 : .003}, sat:{value:MAPDEF.br ? 1.02 : 1.04}, split:{value:1},
     tRays:{value:null}, raysK:{value:0}, tBloom:{value:null}, bloomK:{value:0}, tMask:{value:null}, blurVec:{value:new THREE.Vector2()},
-    tHaze:{value:null}, hazeK:{value:0}, hazeCol:{value:new THREE.Color()}, sunHaze:{value:new THREE.Color()} },
+    tHaze:{value:null}, hazeK:{value:0}, hazeCol:{value:new THREE.Color()}, sunHaze:{value:new THREE.Color()}, camH:{value:2} },
   vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-  fragmentShader: `uniform sampler2D tDiffuse, tRays, tBloom, tMask, tAO, tHaze; uniform float aoK, exposure, hurt, time, flare, ads, sharp, grain, raysK, bloomK, sat, split, hazeK; uniform vec2 texel, sunUv, blurVec; uniform vec3 hazeCol, sunHaze; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse, tRays, tBloom, tMask, tAO, tHaze; uniform float aoK, exposure, hurt, time, flare, ads, sharp, grain, raysK, bloomK, sat, split, hazeK, camH; uniform vec2 texel, sunUv, blurVec; uniform vec3 hazeCol, sunHaze; varying vec2 vUv;
     // ACES RRT+ODT fit (Stephen Hill): the film curve real-time PBR is graded with. Bright colours roll toward white the
     // way a camera sensor does instead of going neon, and shadows keep their hue.
     vec3 aces(vec3 v){
@@ -897,7 +897,7 @@ const FinalShader = {
         b+=texture2D(tDiffuse,vUv+rad*vec2(.7,.7)).rgb+texture2D(tDiffuse,vUv+rad*vec2(-.7,.7)).rgb+texture2D(tDiffuse,vUv+rad*vec2(.7,-.7)).rgb+texture2D(tDiffuse,vUv+rad*vec2(-.7,-.7)).rgb;
         c=mix(c,b*.25,k);
       }
-      if (aoK>.001) c*=mix(1.,texture2D(tAO,vUv).r,aoK*(1.-gun));
+      if (aoK>.001) c*=mix(1.,texture2D(tAO,vUv).r,aoK*(1.-gun)*smoothstep(200.,50.,camH));   // don't let SSAO blacken the island from the drop plane
       // aerial perspective: far geometry loses contrast and takes on the colour of the lit air in front of it
       if (hazeK>.001) {
         vec2 hz=texture2D(tHaze,vUv).rg; float h=hz.r*hazeK*clamp(sceneA,0.,1.)*(1.-gun);
@@ -1002,19 +1002,21 @@ const skyMat = new THREE.ShaderMaterial({
       return mix(mix(h2(i),h2(i+vec2(1.,0.)),u.x),mix(h2(i+vec2(0.,1.)),h2(i+vec2(1.,1.)),u.x),u.y); }
     float fbm(vec2 p){ float v=0., a=.5; for(int i=0;i<CLOUD_OCT;i++){ v+=a*n2(p); p=p*2.03+vec2(1.7,9.2); a*=.5; } return v; }
     void main(){ vec3 d=normalize(vP); float h=d.y;
-      vec3 c = h>0. ? mix(hor,mid,smoothstep(0.,.2,h)) : mix(hor,gnd,smoothstep(0.,-.1,h));
-      c=mix(c,top,smoothstep(.2,.85,h));
+      vec3 c = h>0. ? mix(hor,mid,smoothstep(0.,.18,h)) : mix(hor,gnd,smoothstep(0.,-.12,h));
+      c=mix(c,top,smoothstep(.18,.9,h));
       float s=max(dot(d,sunDir),0.);
-      c+=vec3(1.,.55,.25)*pow(s,6.)*.5 + vec3(1.,.8,.55)*pow(s,90.)*1.3;
-      vec3 disc=vec3(40.,30.,18.)*smoothstep(.9993,.9997,s);
+      // warm horizon scatter toward the sun, cool residual elsewhere — no gaudy flare
+      float horF=exp(-max(h,0.)*max(h,0.)*28.);
+      c+=vec3(.4,.22,.08)*pow(s,3.)*horF*.4 + vec3(1.,.62,.3)*pow(s,8.)*.28 + vec3(1.,.82,.58)*pow(s,110.)*1.15;
+      vec3 disc=vec3(28.,22.,14.)*smoothstep(.9994,.99985,s);
       if (h>0.) {
         vec2 cp=d.xz/(h+.07)*.8+vec2(time*.010,time*.004);
-        float n=fbm(cp), nl=fbm(cp+sunDir.xz*.08);
-        float dens=smoothstep(.47,.8,n)*smoothstep(0.,.16,h);
-        float lit=clamp(.6+(n-nl)*3.5,.2,1.25);
-        vec3 cc=mix(vec3(.42,.38,.46),vec3(1.65,1.35,1.05),lit);
-        cc+=vec3(3.,2.3,1.5)*pow(s,10.)*(1.-dens)*2.;
-        c=mix(c,cc,dens*.94);
+        float n=fbm(cp), n2=fbm(cp*1.9+vec2(8.1,3.4)+time*.003), nl=fbm(cp+sunDir.xz*.1);
+        float dens=smoothstep(.45,.82,n*.72+n2*.28)*smoothstep(0.,.14,h)*smoothstep(1.05,.42,h);
+        float lit=clamp(.55+(n-nl)*3.2,.18,1.2);
+        vec3 cc=mix(vec3(.36,.34,.42),vec3(1.55,1.38,1.18),lit);
+        cc+=vec3(1.8,1.4,1.)*pow(s,12.)*lit*.35;
+        c=mix(c,cc,dens*.9);
         disc*=1.-dens;
       }
       // photo HDRI (Poly Haven, CC0) replaces the painted sky when it has loaded; yaw lines the sun disc up with SUN_DIR
@@ -1050,7 +1052,7 @@ scene.add(sky);
   dummy.needsUpdate = true; skyMat.uniforms.tSky.value = dummy;
 }
 // a softer key and a little more sky fill: sunlit walls don't blow out and players in shade stay readable
-const hemiLight = new THREE.HemisphereLight(lin(MAPDEF.hemi[0]), lin(MAPDEF.hemi[1]), 0.34);   // 1.6: sky fill back up, shade isn't murky
+const hemiLight = new THREE.HemisphereLight(lin(MAPDEF.hemi[0]), lin(MAPDEF.hemi[1]), MAP_ID === 'island' ? 0.5 : 0.34);   // island: cool sky fill + warm ground bounce from MAPDEF.hemi
 scene.add(hemiLight);
 // Poly Haven puresky HDRI (bundled 2K JPEG): real daylight for the sky dome and image-based light. Missing file keeps the painted sky.
 (function loadHdri() {
@@ -1059,7 +1061,7 @@ scene.add(hemiLight);
     tex.encoding = THREE.sRGBEncoding; tex.mapping = THREE.EquirectangularReflectionMapping;
     tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false; tex.needsUpdate = true;
     skyMat.uniforms.tSky.value = tex;
-    skyMat.uniforms.skyMix.value = (MAP_ID === 'skyline' || MAP_ID === 'foundry') ? .5 : .72;
+    skyMat.uniforms.skyMix.value = (MAP_ID === 'skyline' || MAP_ID === 'foundry') ? .5 : (MAP_ID === 'island' ? .5 : .72);
     fetch('textures/hdri/meta.json').then(r => r.ok ? r.json() : {}).then(meta => {
       const m = (meta && meta[key]) || {}, yaw1 = Math.atan2(SUN_DIR.z, SUN_DIR.x);
       skyMat.uniforms.skyYaw.value = yaw1 - (m.yaw || 0);
@@ -1068,7 +1070,7 @@ scene.add(hemiLight);
       const pm = new THREE.PMREMGenerator(renderer); pm.compileEquirectangularShader();
       const env = pm.fromEquirectangular(tex).texture;
       scene.environment = env; vmScene.environment = env; pm.dispose();
-      hemiLight.intensity = .34;   // 1.6: keep the sky fill with the HDRI too (1.4 cut it to .12: murky shade)
+      hemiLight.intensity = MAP_ID === 'island' ? .5 : .34;   // island: stronger cool sky fill so shade and distant ground stay readable
     } catch (err) {}
     try {
       const im = tex.image; if (im && im.width) {
@@ -1392,6 +1394,18 @@ C.blade = mk(256, 0, (g, s) => {
     gr.addColorStop(0, '#1a280c'); gr.addColorStop(.4, mid); gr.addColorStop(1, tip);
     g.fillStyle = gr; g.beginPath(); g.moveTo(x - w / 2, s); g.quadraticCurveTo(x + lean * .28, s - h * .55, x + lean, s - h); g.quadraticCurveTo(x + lean * .28 + .8, s - h * .55, x + w / 2, s); g.fill();
   }
+  // bleed blade colour into neighbouring transparent pixels so mipmaps don't average to black gaps
+  const img = g.getImageData(0, 0, s, s), d = img.data, src = new Uint8ClampedArray(d);
+  for (let y = 1; y < s - 1; y++) for (let x = 1; x < s - 1; x++) {
+    const o = (y * s + x) * 4; if (src[o + 3] > 16) continue;
+    let r = 0, gv = 0, b = 0, n = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const p = ((y + dy) * s + x + dx) * 4;
+      if (src[p + 3] > 80) { r += src[p]; gv += src[p + 1]; b += src[p + 2]; n++; }
+    }
+    if (n) { d[o] = r / n; d[o + 1] = gv / n; d[o + 2] = b / n; d[o + 3] = 0; }
+  }
+  g.putImageData(img, 0, 0);
 });
 C.leaves = mk(512, 0, (g, s) => {
   for (let i = 0; i < 64; i++) {
@@ -10268,7 +10282,7 @@ function renderFrame(dt) {
   if (MAPDEF.br) isleCull(camera.position);
   if (shadowEvery > 1) renderer.shadowMap.needsUpdate = frameNo % shadowEvery === 0;
   frameNo++;
-  if (usePost) { finalPass.uniforms.time.value = now % 10; composer.render(dt); }
+  if (usePost) { finalPass.uniforms.time.value = now % 10; if (finalPass.uniforms.camH) finalPass.uniforms.camH.value = camera.position.y; composer.render(dt); }
   else { renderer.setRenderTarget(null); renderer.clear(); renderer.render(scene, camera); renderer.clearDepth(); renderer.render(vmScene, vmCamera); }
 }
 // Time each preset with the GPU fully synced, from a wide view of the whole map.
