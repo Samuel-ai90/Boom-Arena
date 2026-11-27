@@ -2682,42 +2682,49 @@ function isleCull(cam) {
   ISLE_CULL.lx = cam.x; ISLE_CULL.lz = cam.z;
 }
 
-// Hide leftover baked coastal ribbons that sit as a tan sandbar in the ocean.
-// After Layer 3 the clipmap itself already sinks below sea level; this pass
-// catches merged static strips (road shoulders, beach pads, etc.) whose
-// vertices wrap a large arc of the shoreline at water-line height.
+// Sink leftover baked vertices that sit as a tan sandbar in the ocean.
+// bake() merges statics into 96 m cells, so a circumferential ribbon never
+// spans enough azimuth in one mesh to hide-by-arc. Instead, drop any
+// water-line vertex that is actually offshore (isleIn < -1). Skip far-ocean
+// props (ships, islets, turbines) by world radius.
 function isleHideCoastRing() {
   if (typeof scene === 'undefined' || typeof isleIn !== 'function') return;
-  const _v = new THREE.Vector3();
-  let hidden = 0;
+  const _v = new THREE.Vector3(), _inv = new THREE.Matrix4();
+  const lim = (typeof ISLE !== 'undefined' && ISLE.R) ? ISLE.R + 70 : 530;
+  let meshes = 0, verts = 0;
   scene.traverse(o => {
-    if (!o.isMesh || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+    if (!o.isMesh || o.isInstancedMesh) return;
+    if (!o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
     if (o === ISLE_T.land || (o.material && o.material === MI.sea)) return;
     if (o.userData && (o.userData.isleKeep || o.userData.kind === 'sea')) return;
     const pos = o.geometry.attributes.position;
     const n = pos.count;
-    if (n < 200) return;
+    if (n < 8) return;
     o.updateWorldMatrix(true, false);
     const mw = o.matrixWorld;
-    const step = Math.max(1, Math.floor(n / 800));
-    let samples = 0, coastN = 0;
-    const bins = new Array(36).fill(0);
-    for (let i = 0; i < n; i += step) {
+    _inv.copy(mw).invert();
+    let sunk = 0, near = 0;
+    for (let i = 0; i < n; i++) {
       _v.fromBufferAttribute(pos, i).applyMatrix4(mw);
-      samples++;
-      const e = isleIn(_v.x, _v.z);
-      if (e > -30 && e < 16 && _v.y > -1.2 && _v.y < 2.6) {
-        coastN++;
-        let a = Math.atan2(_v.z, _v.x);
-        if (a < 0) a += Math.PI * 2;
-        bins[(a / (Math.PI * 2) * 36) | 0]++;
+      if (_v.y <= -.4 || _v.y > 1.8) continue;
+      const rad = Math.hypot(_v.x, _v.z);
+      if (rad > lim) continue;
+      near++;
+      if (isleIn(_v.x, _v.z) < -1) {
+        _v.y = -8;
+        _v.applyMatrix4(_inv);
+        pos.setXYZ(i, _v.x, _v.y, _v.z);
+        sunk++;
       }
     }
-    const filled = bins.filter(b => b > 0).length;
-    if (samples && coastN > samples * .55 && filled >= 20) {
-      o.visible = false;
-      hidden++;
+    if (sunk) {
+      pos.needsUpdate = true;
+      o.geometry.computeVertexNormals();
+      if (o.geometry.computeBoundingBox) o.geometry.computeBoundingBox();
+      if (o.geometry.computeBoundingSphere) o.geometry.computeBoundingSphere();
+      meshes++; verts += sunk;
     }
   });
-  if (hidden) console.log('[isle] hid', hidden, 'coastal sandbar mesh(es)');
+  if (typeof window !== 'undefined') window.__qaRing = { meshes, verts };
+  if (meshes) console.log('[isle] sank', verts, 'offshore sandbar verts in', meshes, 'meshes');
 }

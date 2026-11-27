@@ -4811,24 +4811,6 @@ function realGun(g, u, model, lo) {
   const d = realGunDef(model); if (!d) return false;
   const body = new THREE.Group(); body.position.set(...d.off); g.add(body);
   const m = (lo && REAL_GUN_SCENE[d.file + '|lo'] || REAL_GUN_SCENE[d.file]).clone(true); body.add(m);
-  if (!lo) {
-    m.traverse(o => {
-      if (!o.isMesh || !o.material) return;
-      const lift = mat => {
-        if (!mat || !mat.isMeshStandardMaterial || mat.transparent) return mat;
-        const n = mat.clone();
-        n.envMapIntensity = Math.max(n.envMapIntensity || 1, 2.4);
-        if (n.metalness > .2) n.metalness = Math.min(n.metalness, .38);
-        n.roughness = Math.max(.28, Math.min(.62, n.roughness || .4));
-        if (n.color) n.color.multiplyScalar(1.85).add(new THREE.Color(.07, .075, .08));
-        n.emissive = (n.emissive || new THREE.Color()).clone().add(new THREE.Color(.16, .17, .18));
-        n.emissiveIntensity = Math.max(n.emissiveIntensity || 0, .28);
-        n.needsUpdate = true;
-        return n;
-      };
-      o.material = Array.isArray(o.material) ? o.material.map(lift) : lift(o.material);
-    });
-  }
   g.updateMatrixWorld(true);
   u.mag = null;
   if (d.mag) {   // the magazine on its own pivot (top of the mag): reloads drop it out, an extended mag stretches down
@@ -5200,13 +5182,33 @@ function liftViewGun(g) {
       const n = mat.clone();
       const c = n.color || new THREE.Color(1, 1, 1);
       const lum = .2126 * c.r + .7152 * c.g + .0722 * c.b;
-      if (lum < .14) c.multiplyScalar(Math.min(.16 / Math.max(lum, .003), 10)).add(new THREE.Color(.05, .055, .06));
+      const hasMap = !!(n.map);
+      // Textured GLB parts (M16 body/rail) ship with near-black maps; untextured
+      // parts often have albedo ~1. Never blow the color, floor the sampled albedo
+      // in the shader so rails and receiver edges read as gunmetal.
+      if (lum > 1.05) c.setRGB(1, 1, 1);
+      else if (!hasMap && lum < .12) c.setRGB(.22, .235, .25);
       n.color = c;
-      if (n.metalness > .25) n.metalness = Math.min(n.metalness, .4);
-      n.roughness = Math.max(.32, Math.min(n.roughness || .45, .65));
-      n.envMapIntensity = Math.max(n.envMapIntensity || 1, 2.35);
-      n.emissive = new THREE.Color(.14, .15, .16);
-      n.emissiveIntensity = .4;
+      if (n.metalness > .2) n.metalness = Math.min(n.metalness, .42);
+      n.roughness = Math.max(.32, Math.min(n.roughness || .45, .62));
+      n.envMapIntensity = Math.max(n.envMapIntensity || 1, 2.15);
+      if (hasMap) {
+        n.emissiveMap = n.emissiveMap || n.map;
+        n.emissive = new THREE.Color(.28, .29, .31);
+        n.emissiveIntensity = .42;
+        n.onBeforeCompile = sh => {
+          sh.fragmentShader = sh.fragmentShader.replace(
+            '#include <color_fragment>',
+            `#include <color_fragment>
+             diffuseColor.rgb = max(diffuseColor.rgb, vec3(0.055, 0.06, 0.065));
+             diffuseColor.rgb = diffuseColor.rgb * 1.7 + vec3(0.04, 0.045, 0.05);`
+          );
+        };
+        n.customProgramCacheKey = () => 'vmGunLift24';
+      } else {
+        n.emissive = new THREE.Color(.05, .055, .06);
+        n.emissiveIntensity = .22;
+      }
       n.userData = Object.assign({}, n.userData, { vmLift: 1 });
       n.needsUpdate = true;
       return n;
