@@ -747,13 +747,49 @@ function isleGenBuilding(cx, cz, w, d, floors, o = {}) {
 // a tower: a real lobby on the ground floor and glass storeys above (closed), a roof with a mast
 function isleSkyscraper(cx, cz, w, d, floors, gi = 0) {
   const lobby = isleGenBuilding(cx, cz, w, d, 1, { fh: 4.6, front: ['n', 's', 'e', 'w'], big: true, ext: MI.office, kind: 'office', tier: 2, roof: 'flat', roofGear: false });
-  const y0 = 4.6, H = (floors - 1)*3.4;
-  block(cx, y0 + .05, cz, w, H, d, MI.glass[gi % MI.glass.length], 'concrete', { tile: 3.4, noMantle: true });
-  for (let k = 1; k < floors - 1; k += 4) { const y = y0 + k*3.4; mesh(new THREE.BoxGeometry(w + .3, .35, d + .3), MI.office, cx, y, cz, scene, false); }
-  block(cx, y0 + H + .05, cz, w + .4, .8, d + .4, MI.office, 'concrete', { tile: 2, noMantle: true });
-  mesh(new THREE.BoxGeometry(w*.5, 2.4, d*.5), MAT.metalDark, cx, y0 + H + 2, cz);
-  mesh(new THREE.CylinderGeometry(.12, .2, 12, 8), MAT.metalDark, cx + w*.15, y0 + H + 7, cz - d*.1);
-  const lamp = mesh(new THREE.SphereGeometry(.25, 10, 8), MAT.redLight, cx + w*.15, y0 + H + 13.1, cz - d*.1, scene, false);
+  const y0 = 4.6, fh = 3.4, storeys = floors - 1, H = storeys * fh;
+  if (!MI.curtain) MI.curtain = new THREE.MeshStandardMaterial({ color: lin(0x1a222c), roughness: .06, metalness: .88, envMapIntensity: 1.65 });
+  const glass = MI.curtain, mull = MAT.metalDark, conc = MI.office;
+  // structural concrete core (collision) sits behind the curtain wall
+  block(cx, y0 + .05, cz, w - .85, H, d - .85, conc, 'concrete', { tile: 3.4, noMantle: true });
+  // floor-slab cornices / belt courses on every level
+  for (let k = 0; k <= storeys; k++) mesh(new THREE.BoxGeometry(w + .5, .26, d + .5), conc, cx, y0 + k * fh, cz, scene, false);
+  // corner pilasters
+  const pw = .85;
+  for (const sx of [-1, 1]) for (const sz of [-1, 1])
+    block(cx + sx * (w/2 - pw/2 + .18), y0, cz + sz * (d/2 - pw/2 + .18), pw, H + .5, pw, conc, 'concrete', { tile: 2, noMantle: true });
+  // recessed dark-tinted curtain wall with vertical mullion ribs
+  const faces = [
+    { ax: 'x', along: cx, c: cz - d/2, L: w - 1.6, nx: 0, nz: -1 },
+    { ax: 'x', along: cx, c: cz + d/2, L: w - 1.6, nx: 0, nz: 1 },
+    { ax: 'z', along: cz, c: cx - w/2, L: d - 1.6, nx: -1, nz: 0 },
+    { ax: 'z', along: cz, c: cx + w/2, L: d - 1.6, nx: 1, nz: 0 },
+  ];
+  for (const f of faces) {
+    const bays = Math.max(3, Math.round(f.L / 3.2)), step = f.L / bays;
+    const outC = f.c + (f.ax === 'x' ? f.nz : f.nx) * .04;
+    const inC = f.c + (f.ax === 'x' ? f.nz : f.nx) * -.18;
+    for (let s = 0; s < storeys; s++) {
+      const y = y0 + s * fh + fh/2;
+      for (let b = 0; b < bays; b++) {
+        const a = f.along - f.L/2 + step * (b + .5);
+        axisBox(f.ax, a, y, inC, step - .18, fh - .42, .06, glass, false);
+        if (b) axisBox(f.ax, f.along - f.L/2 + step * b, y, outC, .12, fh - .2, .22, mull, false);
+      }
+      axisBox(f.ax, f.along, y0 + s * fh + .12, outC, f.L, .1, .2, mull, false);
+    }
+    // end mullions
+    for (const s of [-1, 1]) axisBox(f.ax, f.along + s * f.L/2, y0 + H/2, outC, .14, H - .1, .22, mull, false);
+  }
+  // parapet, dark metal coping, mechanical penthouse
+  block(cx, y0 + H + .05, cz, w + .55, 1.5, d + .55, conc, 'concrete', { tile: 2, noMantle: true });
+  mesh(new THREE.BoxGeometry(w + .7, .1, d + .7), MAT.metalDark, cx, y0 + H + 1.6, cz, scene, false);
+  const px = cx + w * .08, pz = cz - d * .06, py = y0 + H + 1.55;
+  block(px, py, pz, w * .42, 3.1, d * .4, MAT.concreteDark, 'concrete', { tile: 1.5, noMantle: true });
+  mesh(new THREE.BoxGeometry(w * .18, 1.1, d * .16), MAT.metalDark, px + w * .2, py + 1.0, pz + d * .18);
+  mesh(new THREE.CylinderGeometry(.55, .55, 1.4, 12), MAT.metalDark, px - w * .12, py + .7, pz - d * .1);
+  mesh(new THREE.CylinderGeometry(.08, .12, 8, 8), MAT.metalDark, px + w * .05, py + 5.5, pz);
+  const lamp = mesh(new THREE.SphereGeometry(.22, 10, 8), MAT.redLight, px + w * .05, py + 9.6, pz, scene, false);
   return lobby;
 }
 // ---- street furniture ----
@@ -2189,11 +2225,15 @@ function decorateBuilding(o) {
   const box = (ax, x, z, y, L, h, T, mat) => axisBox(ax, along(ax, x, z), y, across(ax, x, z), L, h, T, mat, false);
   // plinth and floor bands
   for (const [, ax, c, nx, nz, a0, a1] of sides) {
-    const [px, pz] = at(ax, (a0 + a1)/2, c, .04, nx, nz), L = a1 - a0 + .12;
-    box(ax, px, pz, .2, L, .4, .12, DM.plinth);
-    for (let f = 1; f < floors; f++) box(ax, px, pz, f*fh - .06, L, .14, .1, trim);
+    const [px, pz] = at(ax, (a0 + a1)/2, c, .08, nx, nz), L = a1 - a0 + .16;
+    box(ax, px, pz, .32, L, .64, .22, DM.plinth);
+    // grime / AO band so the wall sits in the sidewalk instead of floating
+    box(ax, px, pz, .06, L, .12, .24, DM.base);
+    for (let f = 1; f < floors; f++) box(ax, px, pz, f*fh - .04, L + .04, .22, .18, trim);
+    // under-eave shadow band
+    box(ax, px, pz, top - .08, L, .14, .14, DM.base);
   }
-  for (const [lx, lz] of [[-hw, -hd], [hw, -hd], [-hw, hd], [hw, hd]]) dmBox(.18, top, .18, trim, X(lx), top/2, Z(lz), false);
+  for (const [lx, lz] of [[-hw, -hd], [hw, -hd], [-hw, hd], [hw, hd]]) dmBox(.32, top + .2, .32, trim, X(lx), top/2 + .1, Z(lz), false);
   // windows and doors
   const shut = DM.shutter[hsh % DM.shutter.length], doorM = DM.door[hsh % DM.door.length];
   o._leaves = [];
@@ -2238,6 +2278,12 @@ function decorateBuilding(o) {
     const m = mesh(new THREE.BoxGeometry(ax === 'x' ? op.w + .6 : 1.25, .05, ax === 'x' ? 1.25 : op.w + .6), DM.awning[hsh % 4], px, op.top + .5, pz, scene, false);
     if (ax === 'x') m.rotation.x = nz*.32; else m.rotation.z = -nx*.32;
   }
+  // drainpipes / conduits down every street-facing corner
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    if ((hsh + sx + sz * 3) % 2) continue;
+    dmBox(.07, top - .15, .07, DM.gutter, X(sx * (hw - .08)), top/2, Z(sz * (hd + .06)), false);
+  }
+  if (kind === 'hotel' || (floors >= 4 && kind !== 'office')) fireEscape(o, sides, at);
   if (pitched) {
     // gutters along the eaves (the roof slopes down toward ±x), downspouts at the corners, maybe a chimney
     const rh = o.roofH || 2.2;
@@ -2255,7 +2301,7 @@ function decorateBuilding(o) {
     }
   } else if (o.roof !== 'none') {
     // coping along the parapet and rooftop units to hide behind
-    for (const [, ax, c, nx, nz, a0, a1] of sides) { const [px, pz] = at(ax, (a0 + a1)/2, c, -.12, nx, nz); box(ax, px, pz, top + .05 + .95, a1 - a0 + .1, .1, .42, DM.plinth); }
+    for (const [, ax, c, nx, nz, a0, a1] of sides) { const [px, pz] = at(ax, (a0 + a1)/2, c, -.05, nx, nz); box(ax, px, pz, top + .05 + 1.18, a1 - a0 + .16, .08, .46, DM.steel); }
     if (o.roofGear !== false && w > 6 && d > 6) {
       const y = top + .05, n = Math.min(4, Math.floor(w*d/45));
       for (let k = 0, tries = 0; k < n && tries < 30; tries++) {
@@ -2281,6 +2327,35 @@ function decorateBuilding(o) {
   if (o.balconies) balconies(o, sides, at);
   if (o.furnish) furnish(o);
 }
+function fireEscape(o, sides, at) {
+  const { cx, cz, w, d, floors = 1, fh = 3.1, flip = false } = o, s = flip ? -1 : 1, hw = w/2, hd = d/2, top = floors * fh;
+  // rear / side facade (fewest ground-floor doors) so we never block a shopfront
+  let pick = sides[0], best = 1e9;
+  for (const side of sides) {
+    const doors = (o.open[side[0]] || []).filter(q => q[0] === 0 && opening(q[1], q[2]).bottom < .05).length;
+    if (doors < best) { best = doors; pick = side; }
+  }
+  const [, ax, c, nx, nz] = pick;
+  const a = ax === 'x' ? (flip ? -1 : 1) * (hw - 1.6) : (flip ? -1 : 1) * (hd - 1.6);
+  const X = lx => cx + s * lx, Z = lz => cz + s * lz;
+  const steel = DM.steel, rail = DM.black;
+  for (let f = 1; f < floors; f++) {
+    const y = f * fh, [bx, bz] = at(ax, a, c, .7, nx, nz);
+    axisBox(ax, ax === 'x' ? bx : bz, y + .04, ax === 'x' ? bz : bx, 1.8, .08, 1.15, steel, false);
+    const [rx, rz] = at(ax, a, c, 1.2, nx, nz);
+    axisBox(ax, ax === 'x' ? rx : rz, y + .55, ax === 'x' ? rz : rx, 1.8, .04, .04, rail, false);
+    for (const sd of [-.8, 0, .8]) {
+      const [px, pz] = at(ax, a + sd, c, 1.2, nx, nz);
+      dmBox(.04, .5, .04, rail, px, y + .29, pz, false);
+    }
+    solid(bx, bz, ax === 'x' ? 1.8 : 1.2, ax === 'z' ? 1.8 : 1.2, .12, 'metal', true, y, { vaultOnly: true });
+  }
+  // ladder to the roof, visual + vault
+  const [lx, lz] = at(ax, a, c, .45, nx, nz);
+  dmBox(.08, top - fh + .4, .08, steel, lx, (top + fh) / 2, lz, false);
+  for (let y = fh + .3; y < top + .2; y += .28) dmBox(ax === 'x' ? .5 : .05, .03, ax === 'z' ? .5 : .05, steel, lx, y, lz, false);
+}
+
 // balconies outside some upper-floor windows: vault out of the window onto them
 function balconies(o, sides, at) {
   const { floors = 1, fh = 3.1 } = o;

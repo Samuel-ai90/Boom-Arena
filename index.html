@@ -1549,7 +1549,7 @@ function heightAO(m) {
       .replace('#include <color_fragment>', `#include <color_fragment>
         float stain = 1. - smoothstep(0.04, 2.15, vAoY);
         float streak = fract(sin((vAoY + floor(gl_FragCoord.x * .07)) * 37.17) * 43758.5453);
-        diffuseColor.rgb *= mix(vec3(1.), vec3(.56,.52,.46), stain * (.38 + .4 * streak));`)
+        diffuseColor.rgb *= mix(vec3(1.), vec3(.42,.40,.36), stain * (.52 + .35 * streak));`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
         float hao = mix(.42, 1., smoothstep(0., 1.4, vAoY));
         reflectedLight.indirectDiffuse *= hao; reflectedLight.indirectSpecular *= hao; reflectedLight.directDiffuse *= mix(1., hao, .3);`);
@@ -1567,7 +1567,8 @@ MAT.metalDark = new THREE.MeshStandardMaterial({ color: lin(0x3b3f45), roughness
 MAT.metal = new THREE.MeshStandardMaterial({ color: lin(0x8c9198), roughness: .35, metalness: .9 });
 MAT.rust = new THREE.MeshStandardMaterial({ color: lin(0x6e3b1e), roughness: .9, metalness: .3 });
 MAT.glassDark = new THREE.MeshStandardMaterial({ color: lin(0x11161c), roughness: .08, metalness: .9 });
-MAT.winGlass = new THREE.MeshStandardMaterial({ color: lin(0x6a8490), roughness: .12, metalness: .55 });
+MAT.winGlass = new THREE.MeshStandardMaterial({ color: lin(0x2a3540), roughness: .08, metalness: .72, envMapIntensity: 1.4 });
+MAT.winRecess = new THREE.MeshStandardMaterial({ color: lin(0x14181c), roughness: .62, metalness: .08 });
 MAT.lampOn = new THREE.MeshBasicMaterial({ color: new THREE.Color(8, 6, 3.5) });
 MAT.redLight = new THREE.MeshBasicMaterial({ color: new THREE.Color(10, .4, .3) });
 [MAT.concrete, MAT.concreteDark, MAT.brick, ...MAT.crate, ...MAT.container, MAT.hazard, MAT.metalDark, MAT.metal, MAT.rust].forEach(heightAO);
@@ -2019,15 +2020,41 @@ function wallLine(axis, a, b, c, y0, H, t, ops, mat, o = {}) {
   for (const op of ops) {
     const l = op.at - op.w/2, r = op.at + op.w/2;
     piece(cur, l, 0, H); piece(l, r, 0, op.bottom); piece(l, r, op.top, H);
-    if (o.trim) {
-      const fw = .08, d = t + .05, yb = y0 + op.bottom, yt = y0 + op.top, h = yt - yb;
-      axisBox(axis, l + fw/2, yb + h/2, c, fw, h, d, o.trim); axisBox(axis, r - fw/2, yb + h/2, c, fw, h, d, o.trim);
-      axisBox(axis, op.at, yt - fw/2, c, op.w, fw, d, o.trim);
-      if (op.bottom > 0) axisBox(axis, op.at, yb + .03, c, op.w + .14, .06, d + .12, o.trim);
-    }
-    // Recessed window pane (not on doors/shop gates) so openings are not a raw hole from inside.
-    if (op.bottom > .15 && op.w < 3.2) {
-      axisBox(axis, op.at, y0 + (op.bottom + op.top)/2, c, op.w - .06, op.top - op.bottom - .06, .03, MAT.winGlass, false);
+    const yb = y0 + op.bottom, yt = y0 + op.top, oh = yt - yb;
+    const isWin = op.bottom > .15 && op.w < 3.2;
+    const isDoor = op.bottom <= .01 && op.w <= 2.6;
+    if (!o.visual && o.recess) {
+      const inward = Math.sign(o.recess), glassC = c + inward * (t * .42), outC = c - inward * (t * .2 + .1);
+      if (isWin) {
+        axisBox(axis, op.at, yb + oh/2, c + inward * (t * .15), op.w - .02, oh - .02, t * .7, (typeof MAT !== 'undefined' && MAT.winRecess) || MAT.glassDark, false);
+        axisBox(axis, op.at, yb + oh/2, glassC, op.w - .14, oh - .16, .04, MAT.winGlass, false);
+        axisBox(axis, op.at, yb + oh/2, glassC, .045, oh - .12, .06, o.trim || MAT.metalDark, false);
+        if (oh > 1.35) axisBox(axis, op.at, yb + oh * .52, glassC, op.w - .16, .04, .06, o.trim || MAT.metalDark, false);
+      }
+      if (isWin || isDoor) {
+        axisBox(axis, op.at, yt + .08, outC, op.w + .38, .16, t + .24, o.trim || MAT.concreteDark, false);
+        if (op.bottom > 0) axisBox(axis, op.at, yb - .05, outC, op.w + .3, .1, t + .3, MAT.concreteDark, false);
+        if (o.trim) {
+          const fw = .07, fd = t + .12, fc = c - inward * .05;
+          axisBox(axis, l + fw/2, yb + oh/2, fc, fw, oh, fd, o.trim);
+          axisBox(axis, r - fw/2, yb + oh/2, fc, fw, oh, fd, o.trim);
+          axisBox(axis, op.at, yt - fw/2, fc, op.w, fw, fd, o.trim);
+        }
+      } else if (o.trim) {
+        const fw = .08, d = t + .05;
+        axisBox(axis, l + fw/2, yb + oh/2, c, fw, oh, d, o.trim); axisBox(axis, r - fw/2, yb + oh/2, c, fw, oh, d, o.trim);
+        axisBox(axis, op.at, yt - fw/2, c, op.w, fw, d, o.trim);
+        if (op.bottom > 0) axisBox(axis, op.at, yb + .03, c, op.w + .14, .06, d + .12, o.trim);
+        if (isWin) axisBox(axis, op.at, yb + oh/2, c, op.w - .06, oh - .06, .03, MAT.winGlass, false);
+      }
+    } else {
+      if (o.trim) {
+        const fw = .08, d = t + .05;
+        axisBox(axis, l + fw/2, yb + oh/2, c, fw, oh, d, o.trim); axisBox(axis, r - fw/2, yb + oh/2, c, fw, oh, d, o.trim);
+        axisBox(axis, op.at, yt - fw/2, c, op.w, fw, d, o.trim);
+        if (op.bottom > 0) axisBox(axis, op.at, yb + .03, c, op.w + .14, .06, d + .12, o.trim);
+      }
+      if (isWin) axisBox(axis, op.at, yb + oh/2, c, op.w - .06, oh - .06, .03, MAT.winGlass, false);
     }
     cur = r;
   }
@@ -2107,10 +2134,10 @@ function building(o) {
   const SLAB = .25, wallH = fh - SLAB;
   for (let f = 0; f < floors; f++) {
     const y0 = f*fh;
-    wallLine('x', X(-hw), X(hw), Z(-hd + t/2), y0, wallH, t, ops('n', f, X), o.ext, wo);
-    wallLine('x', X(-hw), X(hw), Z(hd - t/2), y0, wallH, t, ops('s', f, X), o.ext, wo);
-    wallLine('z', Z(-hd + t), Z(hd - t), X(-hw + t/2), y0, wallH, t, ops('w', f, Z), o.ext, wo);
-    wallLine('z', Z(-hd + t), Z(hd - t), X(hw - t/2), y0, wallH, t, ops('e', f, Z), o.ext, wo);
+    wallLine('x', X(-hw), X(hw), Z(-hd + t/2), y0, wallH, t, ops('n', f, X), o.ext, Object.assign({ recess: s }, wo));
+    wallLine('x', X(-hw), X(hw), Z(hd - t/2), y0, wallH, t, ops('s', f, X), o.ext, Object.assign({ recess: -s }, wo));
+    wallLine('z', Z(-hd + t), Z(hd - t), X(-hw + t/2), y0, wallH, t, ops('w', f, Z), o.ext, Object.assign({ recess: s }, wo));
+    wallLine('z', Z(-hd + t), Z(hd - t), X(hw - t/2), y0, wallH, t, ops('e', f, Z), o.ext, Object.assign({ recess: -s }, wo));
     // plaster liner on the inner face of exterior walls so rooms are not clad in outdoor siding
     const lo = { visual: true };
     wallLine('x', X(-hw + t), X(hw - t), Z(-hd + t + .02), y0, wallH, .045, ops('n', f, X), intMat, lo);
@@ -2164,7 +2191,7 @@ function building(o) {
     solid(cx, cz, w, d, rh*.6, 'wood', false, top + .05, { noMantle: true });
   } else {
     // flat roof with parapet; gaps let stairs/catwalks arrive
-    const ph = .9, pt = .25, gaps = o.roofGaps || [];
+    const ph = 1.15, pt = .32, gaps = o.roofGaps || [];
     const edge = (side, axis, a, b, c) => {
       const g = gaps.filter(q => q[0] === side).map(q => ({ at: (axis === 'x' ? X : Z)(q[1]), w: q[2], bottom: ph + 1, top: ph + 2 }));
       wallLine(axis, (axis === 'x' ? X : Z)(a), (axis === 'x' ? X : Z)(b), c, top + .05, ph, pt, g.map(q => ({ at: q.at, w: q.w, bottom: 0, top: ph })), o.parapet || o.ext, { surface: o.surface || 'concrete', tile: 2 });
