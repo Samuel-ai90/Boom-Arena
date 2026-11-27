@@ -1,5 +1,15 @@
 # Boom Arena release notes
 
+## 2.1.0 — C-130 drop aircraft
+
+Layer 2 of the visual overhaul: the blocky drop plane is replaced with a C-130 Hercules-style tactical transport. Terrain, sky, buildings, and vegetation are unchanged and come next in Layer 3.
+
+- **In-engine C-130 model:** Tapered cargo fuselage with a stepped radome and multi-pane raked windshield, side portholes, framed paratroop doors, landing-gear sponsons, and an upswept tailcone. High-mounted tapered wings with dihedral, flap/aileron seams, wingtip caps, and underwing fuel pods. Four turboprop nacelles (intakes, exhausts, spinners) with animated 4-blade propellers and translucent motion-blur discs. Tall swept vertical fin with rudder and dorsal fillet, plus horizontal stabilizers.
+- **Weathered military PBR:** Gunship-gray / olive-drab albedo with panel lines, rivets, dirt, subdued stencil markings, and exhaust soot streaks. Matte roughness, low metalness, normal maps, and 16x anisotropy — no cartoon colors or plastic shine.
+- **Lights and cargo bay:** Red/green wingtip nav lights, a white tail beacon and nose taxi light, a blinking red anti-collision strobe (fin and belly), and a dim warm glow in the slightly open rear cargo ramp. Jump exits via the ramp so you no longer clip through the belly or tail.
+- **Drop-camera framing:** A closer 3/4 chase view with gentle bank/pitch, so the aircraft reads at heroic scale over Boom Island. The quieted drop-in audio from 1.8.0 is unchanged (wind loop still capped at 0.08; no engine drone).
+- **Budget:** Static skin, metal, and glass are baked into three meshes; four spinning prop groups, discs, soot, and lights stay live (~26 children).
+
 ## 2.0.0 — rendering pipeline and image clarity
 
 Layer 1 of the visual overhaul: the image is sharper and less washed-out, without changing aircraft, terrain, or buildings.
