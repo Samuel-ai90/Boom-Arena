@@ -997,8 +997,9 @@ function isleCityDress() {
   // a couple of mid-block crosswalk refresh already exists at junctions
 }
 function isleMilDress() {
+  const atY = (p, fn) => isleAt(0, (p && p.y) || 0, 0, fn);
   const out = islePoi('outpost'), air = islePoi('airfield'), radio = islePoi('radio');
-  if (out) {
+  if (out) atY(out, () => {
     isleLatticeTower(out.x + 18, out.z + 22, 46);
     isleLatticeTower(out.x - 24, out.z - 16, 32);
     isleGuardPost(out.x - 30, out.z + 4, Math.PI/2);
@@ -1010,17 +1011,17 @@ function isleMilDress() {
     tank(out.x + 8, out.z - 28, 3.4, 7);
     tank(out.x + 16, out.z - 28, 2.6, 5.5);
     for (const [x, z, l, a] of [[out.x - 32, out.z + 30, 5, 'x'], [out.x + 32, out.z + 30, 5, 'x'], [out.x, out.z - 36, 6, 'x']]) sandbags(x, z, l, a);
-  }
-  if (air) {
+  });
+  if (air) atY(air, () => {
     isleLatticeTower(air.x + 70, air.z - 10, 40);
     isleGuardPost(air.x - 100, air.z + 16, 0);
     isleGuardPost(air.x + 88, air.z + 18, Math.PI);
     fence('z', air.z - 8, air.z + 28, air.x - 130, 2.2, true);
     fence('z', air.z - 8, air.z + 28, air.x + 94, 2.2, true);
-  }
-  if (radio) isleLatticeTower(radio.x + 10, radio.z + 8, 28);
+  });
+  if (radio) atY(radio, () => isleLatticeTower(radio.x + 10, radio.z + 8, 28));
   // a ridge tower east of the city, visible from the overlook
-  isleLatticeTower(86, -140, 36);
+  atY({ y: isleLevel(86, -140) }, () => isleLatticeTower(86, -140, 36));
 }
 
 function isleCity(P) {
