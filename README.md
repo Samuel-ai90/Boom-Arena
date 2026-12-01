@@ -1,6 +1,6 @@
 # Boom Arena
 
-A fast first-person shooter for Mac and Windows: bot matches, killstreaks, Gun Game, Mini Warzone and Battle Royale.
+A fast first-person shooter for Mac and Windows with real guns in a cartoon world. Since 2.7 it is being rebuilt from one small map, Boom Town (Team Deathmatch).
 
 ## ⬇ Download (Mac)
 
@@ -75,4 +75,5 @@ The game tests your computer the first time it loads and picks the best look tha
 - Rocks outside the walls (and the island's boulders since 1.7): photo-scanned boulders from [Poly Haven](https://polyhaven.com/models) by Rico Cilliers, Greg Zaal, Jenelle van Heerden and Dario Barresi (CC0), simplified for the game: namaqualand_boulder_02, namaqualand_boulder_04, namaqualand_boulder_05.
 - First-person gun textures (weapons/hd/): the same authors' original full-resolution maps from the models credited above (same CC-BY-4.0 licences; the M24's sticker painted out as before).
 - Film tone curve: the ACES RRT/ODT fit by Stephen Hill ([BakingLab](https://github.com/TheRealMJP/BakingLab), MIT licence). All other graphics code (haze, ground patches, contact shadows) is the game's own.
+- Boom Town (2.7): buildings, cars and street props from ["Low Poly City | CartoCity Pack | Cartoonsih City"](https://sketchfab.com/3d-models/low-poly-city-cartocity-pack-cartoonsih-city-d56ffa39bb7440afb1d09aa615a743d6) by [DevPoly3D](https://sketchfab.com/DevPoly3D), licensed under [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) (textures resized to 1K JPEG, the restaurant mirrored so its sign reads the right way round); see props/town-kit-LICENSE.txt.
 - App shell: [Electron](https://www.electronjs.org) (MIT licence; Electron and Chromium licences are inside the app).

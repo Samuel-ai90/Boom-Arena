@@ -25,7 +25,7 @@ const log = msg => console.log(`[${new Date().toISOString().slice(11, 19)}] ${ms
 // =====================================================================
 // Web pages: only the game's own files, compressed and cached
 // =====================================================================
-const PUBLIC = { '/': 'index.html', '/index.html': 'index.html', '/shared.js': 'shared.js', '/island.js': 'island.js', '/textures-a.js': 'textures-a.js', '/br.js': 'br.js', '/rewards.js': 'rewards.js', '/lobby.js': 'lobby.js', '/mobile.js': 'mobile.js',
+const PUBLIC = { '/': 'index.html', '/index.html': 'index.html', '/shared.js': 'shared.js', '/island.js': 'island.js', '/town.js': 'town.js', '/textures-a.js': 'textures-a.js', '/br.js': 'br.js', '/rewards.js': 'rewards.js', '/lobby.js': 'lobby.js', '/mobile.js': 'mobile.js',
 };
 for (const f of ['three.min.js', 'GLTFLoader.js', 'SkeletonUtils.js', 'CopyShader.js', 'LuminosityHighPassShader.js', 'EffectComposer.js', 'ShaderPass.js', 'RenderPass.js', 'UnrealBloomPass.js']) PUBLIC['/vendor/three/' + f] = 'vendor/three/' + f;   // three.js r128 bundled locally (offline/desktop)
 for (const f of ['icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'favicon-64.png']) PUBLIC['/icons/' + f] = 'icons/' + f;

@@ -509,6 +509,7 @@
 <script src="shared.js"></script>
 <script src="textures-a.js"></script>
 <script src="island.js"></script>
+<script src="town.js"></script>
 <script src="br.js"></script>
 <script>
 // =====================================================================
@@ -569,7 +570,7 @@ function toonChunks() {
   sw('lights_lambert_vertex', 'vLightFront += saturate( dotNL ) * directLightColor_Diffuse;',
     '#ifdef REALISTIC\n\t\tvLightFront += saturate( dotNL ) * directLightColor_Diffuse;\n#else\n\t\tvLightFront += toonRamp( saturate( dotNL ) ) * directLightColor_Diffuse;\n#endif');
   sw('map_fragment', 'vec4 texelColor = texture2D( map, vUv );',
-    'vec4 texelColor = texture2D( map, vUv );\n#if !defined( REALISTIC ) && __VERSION__ >= 300\n\t{ vec3 _flat = textureLod( map, vUv, 5.0 ).rgb; texelColor.rgb = mix( _flat, texelColor.rgb, 0.22 ); }\n#endif');
+    'vec4 texelColor = texture2D( map, vUv );\n#if !defined( REALISTIC ) && !defined( CRISP_MAP ) && __VERSION__ >= 300\n\t{ vec3 _flat = textureLod( map, vUv, 5.0 ).rgb; texelColor.rgb = mix( _flat, texelColor.rgb, 0.22 ); }\n#endif');
   sw('normal_fragment_maps', 'mapN.xy *= normalScale;', 'mapN.xy *= normalScale;\n#ifndef REALISTIC\n\tmapN.xy *= 0.3;\n#endif');
 }
 if (TOON) try { toonChunks(); } catch (e) { console.warn('cartoon style', e); }
@@ -620,6 +621,12 @@ const MAP_INFO = {
     pads: [[-10.6, 0, 1, 13], [10.6, 0, 1, 13]],
     hazards: [[-6, 0, 5, 9, 40], [6, 0, 5, 9, 40]],
     spawns: [[-18,-18],[18,-18],[-18,18],[18,18],[0,-19],[0,19],[-19,-8],[19,8]], spread: 1.2 },
+  // 2.7: the one map for now (town.js): a small cartoon town for Team Deathmatch
+  town: { name: 'Boom Town', desc: 'A small cartoon town: a main street from the train station to the supermarket, back alleys and yards.', size: 34, ground: 'town', hills: 0, hdri: 'day',
+    sun: [.5, .62, .42], sky: [0x2a78e0, 0x78b8f0, 0xdcefff, 0x6a7466], fog: [0xd4e6f4, .0035], sunCol: [0xfff3df, 3.3], hemi: [0xb8d6ff, 0x7a7060],
+    grass: 0, noGrass: [], trees: false, pines: 0, puddles: [], doorW: 1.4, lobby: [0, 21.6, Math.PI],
+    spawns: [[-28,-25],[-18,-27],[-8,-25.5],[8,-26],[19,-27.4],[29,-25],[-21.7,-11],[21.7,-11],
+             [-29,25.6],[-20,27],[-7,25],[8,26.6],[18,27.4],[28.4,24.4],[-21.7,11],[21.7,11]] },
   // the Battle Royale island (island.js): only ever played in Battle Royale
   island: { name: 'Boom Island', desc: 'Battle Royale island, about a kilometre across: a city, towns, an airfield, a port, the Yard, the Outpost, a container depot and Suburbia, ringed by sea.', size: 512, ground: 'island', hills: 0, hdri: 'day',
     sun: [-.48, .46, -.66], sky: [0x1a4a96, 0x5a9ad0, 0xe3c8a4, 0x5e5a48], fog: [0xc8d8e6, .001], sunCol: [0xfff1d6, 3.15], hemi: [0xb7d2ff, 0x6a5840],
@@ -629,13 +636,12 @@ const MAP_INFO = {
 };
 // Battle Royale is switched off for now (not at release quality). The code stays; flip this to true to bring it back.
 // While false nothing can land you in it: no menu entry, and a saved 'island' map or 'br' mode falls back to the defaults.
-const BR_ENABLED = true;
-// 1.7: one map. The old arenas are areas on the island now (island.js isleArena); their entries above stay as the
-// builders' settings but can't be loaded on their own.
-const ONE_MAP = true;
-for (const k in MAP_INFO) if (ONE_MAP && !MAP_INFO[k].br) MAP_INFO[k].poi = true;
+const BR_ENABLED = false;
+// 2.7: one map, the town (town.js). Every other entry above stays as a builder's settings but can't be loaded on its own.
+const ONE_MAP = 'town';
+for (const k in MAP_INFO) if (ONE_MAP && k !== ONE_MAP) MAP_INFO[k].poi = true;
 if (ONE_MAP) { store.set('boomOnline', '0'); try { sessionStorage.removeItem('boomDeploy'); } catch (e) {} }   // the island is offline only for now
-const MAP_ID = (() => { const m = store.get('boomMap', 'island'); return MAP_INFO[m] && !MAP_INFO[m].poi && (BR_ENABLED || !MAP_INFO[m].br) ? m : ONE_MAP ? 'island' : 'yard'; })();
+const MAP_ID = (() => { const m = store.get('boomMap', 'town'); return MAP_INFO[m] && !MAP_INFO[m].poi && (BR_ENABLED || !MAP_INFO[m].br) ? m : ONE_MAP || 'yard'; })();
 if (!BR_ENABLED && store.get('boomMode', 'ffa') === 'br') store.set('boomMode', 'ffa');
 // Every player builds exactly the same map (props, grass, decals), which online play needs: world building draws
 // from a random generator seeded by the map's name instead of Math.random (restored once the world is built).
@@ -2856,6 +2862,7 @@ BUILD.outpost = (o = {}) => {
   for (const [x, z, r] of [[-24, -8, .7], [22, -14, .55], [-14, 24, .65], [12, 28, .5], [28, 10, .6]]) bush(x, z, r);
 };
 BUILD.island = () => buildIsland();
+BUILD.town = () => buildTown();
 // shared look for map features
 function jumpPadMesh(x, z, r) {
   const base = mesh(new THREE.CylinderGeometry(r, r*1.08, .14, 24), MAT.metalDark, x, .07, z);
@@ -2965,6 +2972,7 @@ BUILD.dockyard = (o = {}) => {
 {
   const g = MAPDEF.ground;
   if (g === 'island') isleGround();
+  else if (g === 'town') {}   // town.js lays its own streets and pavements
   else if (g === 'concrete') {
     const S = (ARENA + 9)*2, D = ARENA + 9 + ARENA + .6, gm = stdMat(C.tiles, 1, { roughness: .85, normal: 2.5, rough: [.95, -.35] });
     pbrApply(gm, 'concrete_floor_02', { tint: 0xbcb8b0 }); setRep(gm, S/4, D/4);
@@ -2985,7 +2993,7 @@ BUILD.dockyard = (o = {}) => {
     groundPatches(gm, g === 'sand');
     mesh(geo, gm, 0, 0, 0, scene, false);
   }
-  groundCollider = { surface: g === 'concrete' ? 'concrete' : 'dirt' };
+  groundCollider = { surface: g === 'concrete' || g === 'town' ? 'concrete' : 'dirt' };
   if (MAP_ID === 'yard') {
     const pad = mesh(new THREE.PlaneGeometry(14*SPREAD, 14*SPREAD), MAT.tiles, 0, .012, 0, scene, false);
     pad.rotation.x = -Math.PI/2; MAT.tiles.polygonOffset = true; MAT.tiles.polygonOffsetFactor = -1;
@@ -6912,7 +6920,7 @@ const MODES = {
 };
 // Battle Royale is played on its own island: the island only ever runs Battle Royale
 if (!BR_ENABLED) delete MODES.br;   // hidden from the mode list and from anything that reads MODES
-let MODE = (m => MAPDEF.br && BR_ENABLED ? 'br' : MODES[m] && m !== 'br' ? m : 'ffa')(store.get('boomMode', 'tdm'));   // new players start in Team Deathmatch with their squad
+let MODE = (m => MAPDEF.br && BR_ENABLED ? 'br' : MAP_ID === 'town' ? 'tdm' : MODES[m] && m !== 'br' ? m : 'ffa')(store.get('boomMode', 'tdm'));   // the town is Team Deathmatch only for now   // new players start in Team Deathmatch with their squad
 const teamMode = () => !!MODES[MODE].teams;
 // team 0 is always yours
 const TEAM = [{ name: 'RANGERS', color: '#4fb0ff', tint: 0x3d8bff }, { name: 'RAIDERS', color: '#ff5a48', tint: 0xff4433 }];
@@ -7792,7 +7800,7 @@ function nextUnlock() {
 const skinOrder = sk => sk.lv ? sk.lv : sk.p ? 100 + sk.p*55 : sk.mst ? 1000 + sk.mst : 0;
 
 function renderModes() {
-  $('modes').innerHTML = Object.entries(MODES).filter(([id]) => !ONE_MAP || id === 'br').map(([id, m]) => `<button data-mode="${id}" class="${id === MODE ? 'on' : ''}">${m.name}<small>${m.desc}</small></button>`).join('');
+  $('modes').innerHTML = Object.entries(MODES).filter(([id]) => !ONE_MAP || id === MODE).map(([id, m]) => `<button data-mode="${id}" class="${id === MODE ? 'on' : ''}">${m.name}<small>${m.desc}</small></button>`).join('');
   [...$('modes').children].forEach(b => b.onclick = () => {
     if (b.dataset.mode === MODE) return;
     if (NET.on) { centerMsg('LEAVE ONLINE PLAY TO CHANGE MODE'); return; }
@@ -10714,6 +10722,7 @@ bootMark('script end');
 // refresh-rate detection waits on the screen, so it runs while the soldier model loads
 Promise.all([detectRefresh().then(hz => { targetFps = Math.round(hz); bootMark('refresh detect'); }), loadSoldier(),
   Promise.race([loadRealProps().then(n => { window.BOOM_REAL_PROPS = n; bootMark('scanned props'); }), new Promise(r => setTimeout(r, 8000))]),
+  Promise.race([loadTownKit().then(n => { window.BOOM_TOWN = n; bootMark('town models'); }), new Promise(r => setTimeout(r, 15000))]),
   Promise.race([loadRealGuns(), new Promise(r => setTimeout(r, 8000))]).then(() => { WEAPONS.forEach((w, i) => { if (realGunDef(w.model)) rebuildViewmodel(i); }); bootMark('gun models'); })]).then(async () => {
   bootMark('soldier model');
   registerVanguard();
@@ -10722,7 +10731,7 @@ Promise.all([detectRefresh().then(hz => { targetFps = Math.round(hz); bootMark('
   plantGrassClumps().then(n => { window.BOOM_GRASS = n; PLOD.dirty = true; try { renderer.compile(scene, camera); } catch (e) {} });   // compile the late-loading plant shaders now, not on first sight mid-match
   if (!opOk(myOp)) myOp = 'vanguard';
   if (!skinUnlocked(OP_SKIN[mySkin] || OP_SKIN.standard)) mySkin = 'standard';
-  bots = brBotList().map(([n, c]) => makeBot(n, c));
+  bots = MAP_ID === 'town' ? [] : brBotList().map(([n, c]) => makeBot(n, c));   // 2.7: the town has no bots until the new characters arrive
   bots.forEach(b => { const op = randomOp(); setOperator(b, op, randomSkin(op)); b.lvTag = botLv(); });
   KC.avatar = makeBot('You', 0xffb14a); fighters.splice(fighters.indexOf(KC.avatar), 1);   // only ever seen in your killcam
   KC.avatar.group.visible = false; setOperator(KC.avatar, myOp, mySkin); applySleeveSkin();

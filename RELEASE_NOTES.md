@@ -1,5 +1,15 @@
 # Boom Arena release notes
 
+## 2.7.0 — cartoon look, crisp picture, and a fresh start on one small map
+
+Sam chose a cartoon world with real guns, and a picture with nothing to notice: no low resolution, grain, jagged edges, shimmering leaves or blocky shadows. Then: start again from one small map and rebuild from there.
+
+- **Boom Town** is the only map for now: a small cartoon town (about 68 × 68 m) for Team Deathmatch. A main street runs from the train station to the supermarket with a crossroads in the middle, an end street at each end where the teams spawn, back alleys and yards behind the shops, and cars, a lorry, a fire engine, containers, crates, drums and barriers as cover. Buildings and props are the CartoCity kit by DevPoly3D (CC-BY-4.0).
+- **No bots in matches** until the new characters arrive (the lobby still shows the old squad). Battle Royale and Boom Island are switched off (the code stays). Online play stays off.
+- **Cartoon shading:** two-step light and shade, flatter textures on the old realistic materials, ink outlines on edges and silhouettes. Guns keep their realistic look. Settings › Display › Art style switches back to Realistic.
+- **Crisp picture:** never drawn below screen resolution on Retina, 4× multisampling, film grain off, leaves and fences with sharp anti-aliased edges, softer-edged shadows on bigger shadow maps.
+- The town's own painted textures keep their full detail (only old photo textures are flattened).
+
 ## 2.6.0 — clean-up of the worst-looking things
 
 Sam said the game "looks like poop". Screenshots from street level in Central City showed what stood out most; these are fixes to things that were broken or overdone, not new art.

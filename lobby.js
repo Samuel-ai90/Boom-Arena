@@ -529,7 +529,7 @@
   const fillOn = () => !netAny();   // offline, three bots stand with you; online it's whoever joins
   // ---------------- online: the game's netcode (BoomNet in index.html) does the work, the lobby drives it ----------------
   const ns = () => window.BoomNet ? BoomNet.state() : null;
-  const BR_ONLY = typeof ONE_MAP !== 'undefined' && ONE_MAP;   // 1.7: Battle Royale on the island is offline (bots) for now
+  const BR_ONLY = typeof ONE_MAP !== 'undefined' && !!ONE_MAP;   // 2.7: the one map (the town) is offline for now
   const onlineOn = () => !BR_ONLY && store.get('boomOnline', '0') === '1';
   // (a paused offline match finishes offline: online starts from the next match)
   const offMatch = () => typeof started !== 'undefined' && started && !matchOver && typeof NET !== 'undefined' && !NET.on;
@@ -926,7 +926,7 @@
   function onlineToggle() {
     const s = ns();
     if (s && (s.on || s.connecting || s.dropped)) { if (!s.on || confirm('Leave the online match?')) BoomNet.leave(); return; }
-    if (BR_ONLY) return toastMsg('BATTLE ROYALE IS OFFLINE FOR NOW', 'You drop in with 99 bots');
+    if (BR_ONLY) return toastMsg('ONLINE IS OFF FOR NOW', 'Boom Town is offline while it is being built');
     if (!s || !s.served) return onlineSheet();
     if (offMatch()) return toastMsg('LEAVE THE MATCH TO PLAY ONLINE', 'Your offline match is still running');
     const on = !onlineOn(); store.set('boomOnline', on ? '1' : '0'); netErr = '';
