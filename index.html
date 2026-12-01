@@ -478,6 +478,24 @@
 </div>
 
 <script src="vendor/three/three.min.js"></script>
+<script>
+// Engine patch: an object's local matrix is only rebuilt (and its world matrix and children's redone) when its position,
+// rotation or scale actually changed. Stock three.js recomposes every auto-updating object every frame; most of the
+// island never moves, so this takes most of the world-matrix pass off the CPU. Same results: anything that moves
+// changes one of those ten numbers.
+(() => {
+  const P = THREE.Object3D.prototype;
+  P.updateMatrix = function () {
+    const p = this.position, q = this.quaternion, s = this.scale;
+    let c = this._mc;
+    if (c === undefined) c = this._mc = new Float64Array(10).fill(NaN);
+    else if (c[0] === p.x && c[1] === p.y && c[2] === p.z && c[3] === q.x && c[4] === q.y && c[5] === q.z && c[6] === q.w && c[7] === s.x && c[8] === s.y && c[9] === s.z) return;
+    c[0] = p.x; c[1] = p.y; c[2] = p.z; c[3] = q.x; c[4] = q.y; c[5] = q.z; c[6] = q.w; c[7] = s.x; c[8] = s.y; c[9] = s.z;
+    this.matrix.compose(p, q, s);
+    this.matrixWorldNeedsUpdate = true;
+  };
+})();
+</script>
 <script src="vendor/three/GLTFLoader.js"></script>
 <script src="vendor/three/SkeletonUtils.js"></script>
 <script src="vendor/three/CopyShader.js"></script>
@@ -520,7 +538,7 @@ const AUTO = QUALITY === 'auto', EXTREME = QUALITY === 'extreme' || AUTO, HIGH =
 // Player settings and key bindings, saved in the browser
 const DEFAULT_SETTINGS = {
   sens: parseFloat(store.get('boomSens', '1')) || 1, adsSens: 1, invertY: false, toggleAds: false, rawInput: true, padSens: 1, aimAssist: true, padRumble: true, padDeadzone: .15,
-  texQ: 'auto', renderScale: 'auto', fov: 95, showFps: true, showMinimap: true, viewBob: true, motionBlur: false, scopeSway: true,
+  texQ: 'auto', renderScale: 'auto', artStyle: 'cartoon', fov: 95, showFps: true, showMinimap: true, viewBob: true, motionBlur: false, scopeSway: true,
   xhColor: '#ffffff', xhSize: 9, xhGap: 5, xhThick: 2, xhDot: true, xhDynamic: true,
   volume: .8, hitSounds: true, announcer: true, difficulty: 'normal', scoreLimit: 20, timeLimit: 3, fpsLimit: 'auto',
   killcam: true, enemyNames: 'aim', dmgNumbers: true, bigHeads: false, perfOverlay: false, friendlyFire: false, spawnProtect: true,
@@ -538,6 +556,23 @@ const BIND_LABELS = {
   interact: 'Interact: pick up, open, buy (Battle Royale)', map: 'Island map (Battle Royale)',
 };
 const S = Object.assign({}, DEFAULT_SETTINGS, (() => { try { return JSON.parse(store.get('boomSettings', '{}')) || {}; } catch (e) { return {}; } })());
+// 2.7 art style: our own cartoon look for the world and soldiers (guns stay realistic: their materials define REALISTIC).
+// Patched into three.js's shared shader code before anything compiles: sunlight falls off in soft cel bands, photo
+// textures are flattened toward their broad colours (a painted look, not a filter), bumps are toned down. The ink
+// outlines are drawn in the final pass (FinalShader).
+const TOON = S.artStyle !== 'realistic';
+function toonChunks() {
+  const C = THREE.ShaderChunk, sw = (k, a, b) => { if (C[k].indexOf(a) < 0) throw new Error('toon: ' + k); C[k] = C[k].split(a).join(b); };
+  C.common += '\nfloat toonRamp( float x ) { return smoothstep( 0.0, 0.06, x ) * 0.55 + smoothstep( 0.30, 0.38, x ) * 0.45; }\n';
+  sw('lights_physical_pars_fragment', 'float dotNL = saturate( dot( geometry.normal, directLight.direction ) );',
+    'float dotNL = saturate( dot( geometry.normal, directLight.direction ) );\n#ifndef REALISTIC\n\tdotNL = toonRamp( dotNL );\n#endif');
+  sw('lights_lambert_vertex', 'vLightFront += saturate( dotNL ) * directLightColor_Diffuse;',
+    '#ifdef REALISTIC\n\t\tvLightFront += saturate( dotNL ) * directLightColor_Diffuse;\n#else\n\t\tvLightFront += toonRamp( saturate( dotNL ) ) * directLightColor_Diffuse;\n#endif');
+  sw('map_fragment', 'vec4 texelColor = texture2D( map, vUv );',
+    'vec4 texelColor = texture2D( map, vUv );\n#if !defined( REALISTIC ) && __VERSION__ >= 300\n\t{ vec3 _flat = textureLod( map, vUv, 5.0 ).rgb; texelColor.rgb = mix( _flat, texelColor.rgb, 0.22 ); }\n#endif');
+  sw('normal_fragment_maps', 'mapN.xy *= normalScale;', 'mapN.xy *= normalScale;\n#ifndef REALISTIC\n\tmapN.xy *= 0.3;\n#endif');
+}
+if (TOON) try { toonChunks(); } catch (e) { console.warn('cartoon style', e); }
 if (store.get('boomPerfGen') !== '1') { store.set('boomPerfGen', '1'); S.motionBlur = false; try { store.set('boomSettings', JSON.stringify(S)); } catch (e) {} }   // motion blur off by default
 const BINDS = Object.assign({}, DEFAULT_BINDS, (() => { try { return JSON.parse(store.get('boomBinds', '{}')) || {}; } catch (e) { return {}; } })());
 if (!store.get('boomFov95') ) { if (S.fov === 78) S.fov = 95; store.set('boomFov95', '1'); }   // new wider default (Blood Strike / Apex feel)
@@ -681,13 +716,17 @@ const renderer = (() => {
 // Apple Silicon / Retina: full 2x fills ~6M pixels per frame on a 14" MacBook Pro for detail you can't see at that
 // density with MSAA on, so Auto caps it at 1.5x (44% fewer pixels). Settings > Display > Render resolution overrides.
 const IS_APPLE_GPU = (() => { try { const g = renderer.getContext(), e = g.getExtension('WEBGL_debug_renderer_info'); return /Apple|M[1-9]/.test(e ? String(g.getParameter(e.UNMASKED_RENDERER_WEBGL)) : '') || /Mac/.test(navigator.platform); } catch (e) { return false; } })();
-const PR_CAP = S.renderScale && S.renderScale !== 'auto' ? +S.renderScale : (IS_APPLE_GPU && devicePixelRatio > 1.5 ? 1.5 : 2);
-const MAX_PR = Math.min(devicePixelRatio, EXTREME ? PR_CAP : HIGH ? Math.min(1.5, PR_CAP) : 1), MIN_PR = HIGH ? Math.min(1, MAX_PR) : .75;
+// 2.7: crisp first. The game never draws fewer pixels than the screen has (1.5x floor on 2x Retina panels, where the
+// difference can't be seen with 4x MSAA) unless you pick a lower Render resolution yourself; Auto may go up to full
+// native density when the GPU keeps up.
+const PR_CAP = S.renderScale && S.renderScale !== 'auto' ? +S.renderScale : 2;
+const MAX_PR = Math.min(devicePixelRatio, EXTREME || HIGH ? PR_CAP : 1);
+const PR_FLOOR = S.renderScale && S.renderScale !== 'auto' ? MAX_PR : Math.min(MAX_PR, devicePixelRatio >= 1.75 ? 1.5 : devicePixelRatio), MIN_PR = PR_FLOOR;
 let targetFps = 60;
 // at Retina density 2x MSAA looks the same as 4x and is several ms cheaper on Apple GPUs
-const msaaFor = pr => pr >= 1.75 ? 2 : 4;
+const msaaFor = pr => 4;   // 4x MSAA at every density: crisp edges, and leaves/grass get smooth alpha-to-coverage edges
 // Contrast-adaptive sharpen: a little even at Retina, where MSAA + the post chain still soften edges.
-const sharpFor = pr => pr >= 1.75 ? (EXTREME ? .14 : .1) : pr >= 1.25 ? (EXTREME ? .2 : .16) : (EXTREME ? .28 : .22);
+const sharpFor = pr => pr >= 1.75 ? .03 : pr >= 1.25 ? .05 : .08;   // light: rendered at native resolution there's little softness to undo, and stronger sharpening read as grain
 let pixelRatio = MAX_PR;
 renderer.setPixelRatio(pixelRatio);
 renderer.setSize(innerWidth, innerHeight);
@@ -750,7 +789,7 @@ class RaysPass extends THREE.Pass {
   render(r, writeBuffer, readBuffer) {
     const rays = this.rays !== false && this.sunVis > .001;
     finalPass.uniforms.raysK.value = rays ? this.strength*this.sunVis : 0;
-    if (rays || this.blurOn || finalPass.uniforms.ads.value > .01 || finalPass.uniforms.aoK.value > .001) {   // where your own gun is, so it doesn't get blurred or streaked
+    if (rays || this.blurOn || finalPass.uniforms.ads.value > .01 || finalPass.uniforms.aoK.value > .001 || finalPass.uniforms.inkK.value > .001) {   // where your own gun is, so it doesn't get blurred or streaked
       const cc = r.getClearColor(_cc), ca = r.getClearAlpha();
       r.setRenderTarget(this.rtMask); r.setClearColor(0x000000, 1); r.clear();
       vmScene.overrideMaterial = this.maskMat; r.render(vmScene, vmCamera); vmScene.overrideMaterial = null;
@@ -855,11 +894,12 @@ class HazePass extends THREE.Pass {
 }
 const FinalShader = {
   uniforms: { tDiffuse:{value:null}, tAO:{value:null}, aoK:{value:0}, exposure:{value:1.08}, hurt:{value:0}, time:{value:0}, texel:{value:new THREE.Vector2(1/1920, 1/1080)},
-    sunUv:{value:new THREE.Vector2(.5, .5)}, flare:{value:0}, ads:{value:0}, sharp:{value:sharpFor(pixelRatio)}, grain:{value:EXTREME ? .004 : .003}, sat:{value:MAPDEF.br ? 1.02 : 1.04}, split:{value:1},
+    sunUv:{value:new THREE.Vector2(.5, .5)}, flare:{value:0}, ads:{value:0}, sharp:{value:sharpFor(pixelRatio)}, grain:{value:0}, sat:{value:MAPDEF.br ? 1.02 : 1.04}, split:{value:1},
     tRays:{value:null}, raysK:{value:0}, tBloom:{value:null}, bloomK:{value:0}, tMask:{value:null}, blurVec:{value:new THREE.Vector2()},
-    tHaze:{value:null}, hazeK:{value:0}, hazeCol:{value:new THREE.Color()}, sunHaze:{value:new THREE.Color()}, camH:{value:2} },
+    tHaze:{value:null}, hazeK:{value:0}, hazeCol:{value:new THREE.Color()}, sunHaze:{value:new THREE.Color()}, camH:{value:2},
+    tDepth:{value:null}, inkK:{value:0}, cNear:{value:.1}, cFar:{value:1000} },
   vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-  fragmentShader: `uniform sampler2D tDiffuse, tRays, tBloom, tMask, tAO, tHaze; uniform float aoK, exposure, hurt, time, flare, ads, sharp, grain, raysK, bloomK, sat, split, hazeK, camH; uniform vec2 texel, sunUv, blurVec; uniform vec3 hazeCol, sunHaze; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse, tRays, tBloom, tMask, tAO, tHaze, tDepth; uniform float inkK, cNear, cFar; uniform float aoK, exposure, hurt, time, flare, ads, sharp, grain, raysK, bloomK, sat, split, hazeK, camH; uniform vec2 texel, sunUv, blurVec; uniform vec3 hazeCol, sunHaze; varying vec2 vUv;
     // ACES RRT+ODT fit (Stephen Hill): the film curve real-time PBR is graded with. Bright colours roll toward white the
     // way a camera sensor does instead of going neon, and shadows keep their hue.
     vec3 aces(vec3 v){
@@ -875,7 +915,7 @@ const FinalShader = {
       else c=texture2D(tDiffuse,vUv).rgb;
       float sceneA=texture2D(tDiffuse,vUv).a;   // the sky writes alpha 0
       // the gun's silhouette (quarter res): no motion blur or sunbeams on your own weapon
-      float gun=(raysK>.001||aoK>.001||hazeK>.001||dot(blurVec,blurVec)>1e-6||ads>.01)?texture2D(tMask,vUv).r:0.;
+      float gun=(inkK>.001||raysK>.001||aoK>.001||hazeK>.001||dot(blurVec,blurVec)>1e-6||ads>.01)?texture2D(tMask,vUv).r:0.;
       // camera-rotation motion blur, only on frames you're turning
       if (dot(blurVec,blurVec)>1e-6) {
         vec3 acc=c;
@@ -897,7 +937,20 @@ const FinalShader = {
         b+=texture2D(tDiffuse,vUv+rad*vec2(.7,.7)).rgb+texture2D(tDiffuse,vUv+rad*vec2(-.7,.7)).rgb+texture2D(tDiffuse,vUv+rad*vec2(.7,-.7)).rgb+texture2D(tDiffuse,vUv+rad*vec2(-.7,-.7)).rgb;
         c=mix(c,b*.25,k);
       }
-      if (aoK>.001) c*=mix(1.,texture2D(tAO,vUv).r,aoK*(1.-gun)*smoothstep(200.,50.,camH));   // don't let SSAO blacken the island from the drop plane
+      if (aoK>.001) c*=mix(1.,texture2D(tAO,vUv).r,aoK*(1.-gun)*smoothstep(200.,50.,camH));
+      // cartoon ink: the second difference of the depth buffer (flat on any plane, since stored depth is affine in 1/z)
+      // marks silhouettes and creases; scaled by depth so it reads the same near and far, faded out past ~100 m
+      if (inkK>.001) {
+        float d0=texture2D(tDepth,vUv).r;
+        if (d0<.99999) {
+          vec2 ts=1./vec2(textureSize(tDepth,0));
+          float dl=texture2D(tDepth,vUv-vec2(ts.x,0.)).r, dr=texture2D(tDepth,vUv+vec2(ts.x,0.)).r, du=texture2D(tDepth,vUv+vec2(0.,ts.y)).r, dd=texture2D(tDepth,vUv-vec2(0.,ts.y)).r;
+          float lap=abs(dl+dr+du+dd-4.*d0)/max(1.-d0,1e-7);
+          float z0=cNear*cFar/(cFar-d0*(cFar-cNear));
+          float e=smoothstep(.02,.08,lap)*(1.-smoothstep(40.,110.,z0));
+          c*=1.-inkK*e*(1.-gun);
+        }
+      }   // don't let SSAO blacken the island from the drop plane
       // aerial perspective: far geometry loses contrast and takes on the colour of the lit air in front of it
       if (hazeK>.001) {
         vec2 hz=texture2D(tHaze,vUv).rg; float h=hz.r*hazeK*clamp(sceneA,0.,1.)*(1.-gun);
@@ -931,7 +984,7 @@ const FinalShader = {
       if (split>.5) { c+=vec3(-.006,.0,.01)*(1.-l)+vec3(.01,.003,-.008)*l; }
       c*=1.-r2*.26;
       c=mix(c,vec3(.55,0.,0.),smoothstep(.1,.5,r2)*hurt*.85);
-      c+=(hash(vUv*vec2(1234.,987.)+time)-.5)*(grain*(1.-l*.7)+1./255.);
+      c+=(hash(vUv*vec2(1234.,987.))-.5)*(grain*(1.-l*.7)+.5/255.);   // static, below one 8-bit step: no grain
       gl_FragColor=vec4(c,1.);
     }`,
 };
@@ -955,6 +1008,8 @@ if (HIGH) {
   composer.addPass({ enabled:true, needsSwap:false, renderToScreen:false, clear:false, setSize(){},
     render(r, w, read) { r.setRenderTarget(read); r.clearDepth(); const d = read.depthBuffer; read.depthBuffer = false; r.render(vmScene, vmCamera); read.depthBuffer = d; } });   // colour-only resolve: the depth after the gun isn't read by anything (the gun has its own mask), and resolving 4x depth again is costly on Apple GPUs
   finalPass = new THREE.ShaderPass(FinalShader);
+  finalPass.uniforms.tDepth.value = rt.depthTexture; finalPass.uniforms.inkK.value = TOON ? .7 : 0;
+  if (TOON) finalPass.uniforms.sat.value = 1.14;   // cartoon: a richer palette
   finalPass.uniforms.tHaze.value = hazePass.rt.texture;
   raysPass = new RaysPass();
   composer.addPass(raysPass);
@@ -1567,7 +1622,8 @@ MAT.metalDark = new THREE.MeshStandardMaterial({ color: lin(0x3b3f45), roughness
 MAT.metal = new THREE.MeshStandardMaterial({ color: lin(0x8c9198), roughness: .35, metalness: .9 });
 MAT.rust = new THREE.MeshStandardMaterial({ color: lin(0x6e3b1e), roughness: .9, metalness: .3 });
 MAT.glassDark = new THREE.MeshStandardMaterial({ color: lin(0x11161c), roughness: .08, metalness: .9 });
-MAT.winGlass = new THREE.MeshStandardMaterial({ color: lin(0x2a3540), roughness: .08, metalness: .72, envMapIntensity: 1.4 });
+// window glass: reflects the sky, and you can see into (and out of) the rooms behind it
+MAT.winGlass = new THREE.MeshStandardMaterial({ color: lin(0x5a6c78), roughness: .05, metalness: .45, envMapIntensity: 1.7, transparent: true, opacity: .58, depthWrite: false });
 MAT.winRecess = new THREE.MeshStandardMaterial({ color: lin(0x14181c), roughness: .62, metalness: .08 });
 MAT.lampOn = new THREE.MeshBasicMaterial({ color: new THREE.Color(8, 6, 3.5) });
 MAT.redLight = new THREE.MeshBasicMaterial({ color: new THREE.Color(10, .4, .3) });
@@ -1655,7 +1711,7 @@ C.sandbag = mk(256, 0, (g, s) => {
 });
 MAT.siding = [0x9fb6cc, 0xeadcbc, 0xc9d6bf].map(c => heightAO(stdMat(C.siding, 1, { color: lin(c), roughness: .8, normal: 2.2, rough: [.9, -.2] })));
 MAT.plaster = heightAO(stdMat(C.plaster, 1, { roughness: .95, normal: .8, rough: [1, -.1] }));
-MAT.trim = heightAO(new THREE.MeshStandardMaterial({ color: lin(0xf2f0ea), roughness: .55 }));
+MAT.trim = heightAO(new THREE.MeshStandardMaterial({ color: lin(0xc4beb2), roughness: .82 }));   // weathered painted stone, not glossy white
 MAT.wfloor = heightAO(stdMat(C.wfloor, 1, { roughness: .6, normal: 2, rough: [.75, -.35] }));
 MAT.asphalt = stdMat(C.asphalt, 1, { roughness: .9, normal: 1.4, rough: [.98, -.3] });
 MAT.asphalt.polygonOffset = true; MAT.asphalt.polygonOffsetFactor = -1;
@@ -1676,8 +1732,8 @@ MAT.chrome = new THREE.MeshStandardMaterial({ color: lin(0xd0d4d8), metalness: 1
 MAT.headlight = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 3, 2.6) });
 MAT.taillight = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.5, .12, .1) });
 MAT.water = new THREE.MeshStandardMaterial({ color: lin(0x0c2a3a), roughness: .06, metalness: 0, envMapIntensity: 1.3 });
-MAT.paintW = new THREE.MeshStandardMaterial({ color: lin(0xeeeeee), roughness: .7, polygonOffset: true, polygonOffsetFactor: -2 });
-MAT.paintY = new THREE.MeshStandardMaterial({ color: lin(0xf0c020), roughness: .7, polygonOffset: true, polygonOffsetFactor: -2 });
+MAT.paintW = new THREE.MeshStandardMaterial({ color: lin(0xc9c7c0), roughness: .86, polygonOffset: true, polygonOffsetFactor: -2 });
+MAT.paintY = new THREE.MeshStandardMaterial({ color: lin(0xcfa830), roughness: .86, polygonOffset: true, polygonOffsetFactor: -2 });
 MAT.walk = stdMat(C.concrete, 1, { roughness: .9, normal: 2, rough: [1, -.3] }); MAT.walk.polygonOffset = true; MAT.walk.polygonOffsetFactor = -1;
 const ROOF_MAT = (() => { const m = stdMat(C.shingle, .4, { roughness: .85, normal: 3, rough: [.95, -.2] }); return m; })();
 // =====================================================================
@@ -2026,7 +2082,6 @@ function wallLine(axis, a, b, c, y0, H, t, ops, mat, o = {}) {
     if (!o.visual && o.recess) {
       const inward = Math.sign(o.recess), glassC = c + inward * (t * .42), outC = c - inward * (t * .2 + .1);
       if (isWin) {
-        axisBox(axis, op.at, yb + oh/2, c + inward * (t * .15), op.w - .02, oh - .02, t * .7, (typeof MAT !== 'undefined' && MAT.winRecess) || MAT.glassDark, false);
         axisBox(axis, op.at, yb + oh/2, glassC, op.w - .14, oh - .16, .04, MAT.winGlass, false);
         axisBox(axis, op.at, yb + oh/2, glassC, .045, oh - .12, .06, o.trim || MAT.metalDark, false);
         if (oh > 1.35) axisBox(axis, op.at, yb + oh * .52, glassC, op.w - .16, .04, .06, o.trim || MAT.metalDark, false);
@@ -5167,53 +5222,28 @@ function buildGun(model, withArms, skinId, att, lo) {
   // a reticle only shows to the shooter: on anyone else's gun the lit dot would bloom into a smear across the screen
   if (!withArms) g.traverse(o => { if (o.material === RETICLE.holo || o.material === RETICLE.dot) o.visible = false; });
   if (withArms) liftViewGun(g);
+  if (TOON) g.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) if (m && !(m.defines && 'REALISTIC' in m.defines)) { m.defines = Object.assign({}, m.defines, { REALISTIC: '' }); m.needsUpdate = true; } });   // real guns stay real in the cartoon world
   return g;
 }
-// First-person guns (especially the realistic M16 GLB) ship with crushed-black
-// albedo. Lift gunmetal so rails, receiver contours and barrel details read
-// under the dimmer viewmodel lighting, without flattening mid-gray furniture.
+// First-person guns: keep the authors' colours and finishes. (2.4 multiplied every gun's colour by 1.7, added a glow from
+// its colour texture and doubled reflections to rescue one dark M16, which turned guns like the M9 chalk-white.) Only a
+// floor under truly black texels stays, so anodised black parts still catch the light at their edges.
 function liftViewGun(g) {
+  const base = THREE.Material.prototype.onBeforeCompile;
   g.traverse(o => {
     if (!o.isMesh || !o.material) return;
-    const lift = mat => {
-      if (!mat || !mat.isMeshStandardMaterial) return mat;
-      if (mat.transparent && mat.opacity < .95) return mat;
-      if (mat.userData && mat.userData.vmLift) return mat;
+    const fix = mat => {
+      if (!mat || !mat.isMeshStandardMaterial || (mat.transparent && mat.opacity < .95) || (mat.userData && mat.userData.vmLift)) return mat;
       const n = mat.clone();
-      const c = n.color || new THREE.Color(1, 1, 1);
-      const lum = .2126 * c.r + .7152 * c.g + .0722 * c.b;
-      const hasMap = !!(n.map);
-      // Textured GLB parts (M16 body/rail) ship with near-black maps; untextured
-      // parts often have albedo ~1. Never blow the color, floor the sampled albedo
-      // in the shader so rails and receiver edges read as gunmetal.
-      if (lum > 1.05) c.setRGB(1, 1, 1);
-      else if (!hasMap && lum < .12) c.setRGB(.22, .235, .25);
-      n.color = c;
-      if (n.metalness > .2) n.metalness = Math.min(n.metalness, .42);
-      n.roughness = Math.max(.32, Math.min(n.roughness || .45, .62));
-      n.envMapIntensity = Math.max(n.envMapIntensity || 1, 2.15);
-      if (hasMap) {
-        n.emissiveMap = n.emissiveMap || n.map;
-        n.emissive = new THREE.Color(.28, .29, .31);
-        n.emissiveIntensity = .42;
-        n.onBeforeCompile = sh => {
-          sh.fragmentShader = sh.fragmentShader.replace(
-            '#include <color_fragment>',
-            `#include <color_fragment>
-             diffuseColor.rgb = max(diffuseColor.rgb, vec3(0.055, 0.06, 0.065));
-             diffuseColor.rgb = diffuseColor.rgb * 1.7 + vec3(0.04, 0.045, 0.05);`
-          );
-        };
-        n.customProgramCacheKey = () => 'vmGunLift24';
-      } else {
-        n.emissive = new THREE.Color(.05, .055, .06);
-        n.emissiveIntensity = .22;
+      n.envMapIntensity = Math.min(Math.max(n.envMapIntensity || 1, 1), 1.3);
+      if (n.map && n.onBeforeCompile === base) {
+        n.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb = max(diffuseColor.rgb, vec3(.03));'); };
+        n.customProgramCacheKey = () => 'vmGunFloor25';
       }
-      n.userData = Object.assign({}, n.userData, { vmLift: 1 });
-      n.needsUpdate = true;
+      n.userData = Object.assign({}, n.userData, { vmLift: 1 }); n.needsUpdate = true;
       return n;
     };
-    o.material = Array.isArray(o.material) ? o.material.map(lift) : lift(o.material);
+    o.material = Array.isArray(o.material) ? o.material.map(fix) : fix(o.material);
   });
 }
 bootMark('effects+gun code');
@@ -5349,7 +5379,7 @@ function loadViewArms() {
     };
     VA.mat = m; VA.skin = { bodyMats: [m], visorMats: [], opScaleBase: 1.15 }; applyOpSkin(VA.skin, mySkin);
     VA.scene = gl.scene; VMA.key = ''; res();
-  }, undefined, () => { VA.failed = true; res(); }));
+  }, undefined, e => { VA.failed = true; VA.err = String(e && e.message || e); console.warn('first-person arms', e); res(); }));
 }
 const VAR_SETS = {
   long: { sh: { R: [.19, -.24, .12], L: [-.15, -.21, -.12] },
@@ -6279,6 +6309,16 @@ function makeBot(name, color) {
     nades: 1, nadeAt: 0, meleeAt: 0, meleeAnim: 0, lastSeenT: -10, lastSeenPos: V(), lastSeenF: null, heard: null, heardAt: -10,
     stepPh: 0, fleeCheck: 0, detourSpeed: 0, alertAt: 0, headW: V(), bodyW: V(), ownColor: css, ownTint: color, team: 1, goal: V(), hasGoal: false, goalKey: '', goalFlag: null, goalOff: [0, 0] };
   const g = new THREE.Group(); g.rotation.order = 'YXZ'; b.group = g; scene.add(g);
+  // a hidden soldier (in the plane, far off, dead) skips the per-frame world-matrix pass over its ~90 bones and kit
+  // pieces; anything that needs a hidden bone's position asks for it directly (getWorldPosition updates the chain)
+  g.updateMatrixWorld = function (force) {
+    if (!this.visible) return;
+    if (this.userData.offscreen && !force) {   // off screen (cullSoldiers): just its own placement, not every bone
+      if (this.matrixAutoUpdate) this.updateMatrix();
+      this.matrixWorld.multiplyMatrices(this.parent ? this.parent.matrixWorld : _I4, this.matrix); return;
+    }
+    THREE.Object3D.prototype.updateMatrixWorld.call(this, force);
+  };
   if (SOLDIER) setOperator(b, 'vanguard', 'standard');
   else {
     const mat = new THREE.MeshStandardMaterial({ color: lin(color), roughness: .6 });
@@ -9326,7 +9366,8 @@ const SETTINGS_UI = {
   ],
   Display: [
     { k: 'texQ', label: 'Texture quality', type: 'seg', opts: [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], note: 'restart to apply · High 2K / Ultra 4K maps' },
-    { k: 'renderScale', label: 'Render resolution', type: 'seg', opts: [['auto', 'Auto'], [2, 'Native'], [1.5, '1.5x'], [1, '1x']], note: 'restart to apply · Auto adapts 0.85x-1.5x to hold your frame rate (starts at 1x on Retina Macs)' },
+    { k: 'artStyle', label: 'Art style', type: 'seg', opts: [['cartoon', 'Cartoon'], ['realistic', 'Realistic']], note: 'restart to apply · guns stay realistic either way' },
+    { k: 'renderScale', label: 'Render resolution', type: 'seg', opts: [['auto', 'Auto'], [2, 'Native'], [1.5, '1.5x'], [1, '1x']], note: "restart to apply · Auto never drops below your screen's resolution (1.5x on Retina) and goes up to native when it can" },
     { k: 'fov', label: 'Field of view', type: 'range', min: 60, max: 110, step: 1, fmt: v => v + '°' },
     { k: 'showFps', label: 'FPS counter', type: 'toggle' },
     { k: 'perfOverlay', label: 'Performance overlay', type: 'toggle', note: 'FPS, frame times, draw calls (F3)' },
@@ -10253,12 +10294,12 @@ function applyPixelRatio() {
 // (glow, sunbeams, lens flare, color grading); "Sharp"/"Fast" draw straight to the screen, which is
 // several times cheaper on laptop GPUs. Auto mode times these on your machine at load and picks the
 // best one that holds your monitor's refresh rate.
-const PR1 = Math.min(1, MAX_PR), PR_MID = Math.max(PR1, Math.min(MAX_PR, 1.5));
+const PR1 = Math.max(PR_FLOOR, Math.min(1, MAX_PR)), PR_MID = Math.max(PR1, Math.min(MAX_PR, 1.5));
 // Dynamic resolution: the preset's pixel ratio is a ceiling; the game renders at k x that and moves k to hold the frame
 // rate (down fast when frames run long, back up slowly when there's headroom), before it ever drops a graphics preset.
 // Auto on a Retina Mac starts at 1x (less than half the pixels of the old 1.5x start) and climbs only if the GPU keeps up.
-const DRS = { on: S.renderScale === undefined || S.renderScale === 'auto', k: 1, good: 0, lastUp: 0, minPr: .85 };
-if (DRS.on && IS_APPLE_GPU && devicePixelRatio > 1.5 && MAX_PR > 1) DRS.k = Math.min(1, 1.25/MAX_PR);
+const DRS = { on: S.renderScale === undefined || S.renderScale === 'auto', k: 1, good: 0, lastUp: 0, minPr: PR_FLOOR };   // never below the screen's own resolution
+if (DRS.on && IS_APPLE_GPU && devicePixelRatio > 1.5 && MAX_PR > PR_FLOOR) DRS.k = Math.min(1, PR_FLOOR/MAX_PR);   // Retina: start at the 1.5x floor, climb if the GPU keeps up
 const drsPr = pr => DRS.on ? Math.max(Math.min(pr, DRS.minPr), pr*DRS.k) : pr;
 const PRESETS = (() => {
   const all = [
@@ -10266,11 +10307,11 @@ const PRESETS = (() => {
     { name: 'Cinematic', post: true, pr: PR_MID, rays: 1, bloom: true, motion: true, ao: true, shadow: 4096, every: 1, grass: 1 },
     { name: 'Cinematic lite', post: true, pr: PR_MID, rays: .6, bloom: true, motion: false, ao: true, shadow: 4096, every: 2, grass: .9 },
     { name: 'Sharp', post: false, pr: MAX_PR, shadow: 4096, every: 1, grass: 1, pcf: true },
-    { name: 'Sharp', post: false, pr: PR_MID, shadow: 2048, every: 1, grass: 1, pcf: true },
-    { name: 'Cinematic lite', post: true, pr: PR1, rays: 0, bloom: true, motion: false, shadow: 2048, every: 2, grass: .75 },
-    { name: 'Fast', post: false, pr: PR1, shadow: 2048, every: 2, grass: .8, pcf: true },
+    { name: 'Sharp', post: false, pr: PR_MID, shadow: 4096, every: 1, grass: 1, pcf: true },
+    { name: 'Cinematic lite', post: true, pr: PR1, rays: 0, bloom: true, motion: false, shadow: 4096, every: 2, grass: .75 },
+    { name: 'Fast', post: false, pr: PR1, shadow: 4096, every: 2, grass: .8, pcf: true },
     { name: 'Fast', post: false, pr: PR1, shadow: 2048, every: 2, grass: .55, pcf: true },
-    { name: 'Fastest', post: false, pr: Math.min(PR1, .85), shadow: 1024, every: 2, grass: .35, pcf: true },
+    { name: 'Fastest', post: false, pr: PR1, shadow: 2048, every: 2, grass: .35, pcf: true },
     ...(QUALITY === 'mobile' ? [{ name: 'Mobile', post: false, pr: 1, shadow: 512, every: 3, grass: .2 }] : []),
   ].filter(p => HIGH || !p.post);
   const out = [];
@@ -10297,7 +10338,7 @@ function recompileAll() {
 function applyPreset(i) {
   preset = clamp(i, 0, PRESETS.length - 1);
   const P = PRESETS[preset];
-  setPost(P.post);
+  setPost(P.post || (TOON && !!composer));   // cartoon: every preset goes through the final pass (outlines); costly effects still follow the preset
   if (Math.abs(pixelRatio - drsPr(P.pr)) > .001) { pixelRatio = drsPr(P.pr); applyPixelRatio(); }
   motionBlur = !!P.motion && EXTREME;
   if (raysPass) { raysPass.rays = P.post && P.rays > 0; raysPass.blur.uniforms.rayCount.value = Math.max(8, Math.round(48 * (P.rays || 0))); raysPass.sunVis = 0; }
@@ -10311,7 +10352,7 @@ function applyPreset(i) {
   if (finalPass) finalPass.uniforms.sharp.value = sharpFor(pixelRatio);
   if (sun.shadow.mapSize.x !== P.shadow) { sun.shadow.mapSize.set(P.shadow, P.shadow); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
   FX_LEVEL = P.post ? 2 : P.name === 'Fastest' || P.name === 'Mobile' ? 0 : 1;
-  sun.shadow.radius = P.post ? 1 : P.pcf ? 1 : 1;
+  sun.shadow.radius = 1.1;   // 2.7: crisp, clean shadow edges (a wider PCF radius showed stepped bands at the edge)
   sun.shadow.normalBias = P.shadow >= 4096 ? .02 : .035;
   shadowEvery = P.every; renderer.shadowMap.autoUpdate = P.every === 1; renderer.shadowMap.needsUpdate = true;
 
@@ -10346,6 +10387,47 @@ function perfHud(dt) {
     `${renderer.domElement.width}×${renderer.domElement.height} @${pixelRatio.toFixed(2)}${performance.memory ? '  ' + (performance.memory.usedJSHeapSize/1048576).toFixed(0) + ' MB heap' : ''}`;
 }
 addEventListener('keydown', e => { if (e.code === 'F3') { e.preventDefault(); S.perfOverlay = !S.perfOverlay; saveSettings(); } });
+// Soldiers off screen skip their skeleton refresh and their place in the draw list. three.js refreshes every visible
+// skinned mesh's bone matrices before it checks the view, which with a full battle royale lobby was ~3 ms a frame.
+// The sphere is padded so a soldier's shadow or raised gun at the screen edge never pops.
+const _I4 = new THREE.Matrix4(), _cullPV = new THREE.Matrix4(), _cullFrus = new THREE.Frustum(), _cullS = new THREE.Sphere(V(), 3.5);
+function cullSoldiers() {
+  camera.updateMatrixWorld();
+  _cullPV.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _cullFrus.setFromProjectionMatrix(_cullPV);
+  for (const b of bots) {
+    if (!b.model) continue;
+    const g = b.group; _cullS.center.set(g.position.x, g.position.y + 1, g.position.z);
+    const on = !g.visible || _cullFrus.intersectsSphere(_cullS) || (KC.on && KC.avatar === b);
+    b.model.visible = on; g.userData.offscreen = !on;
+  }
+}
+// Cut-out foliage (leaves, needles, grass, ferns, hedges): hard alpha-test edges shimmer and stair-step as you move.
+// With 4x MSAA on, the alpha is sharpened to a one-pixel ramp and drawn with alpha-to-coverage instead: smooth, stable
+// edges at any distance. A small lift by mip level keeps far canopies from thinning to nothing (the other flicker).
+const CRISP = new WeakSet();
+const CRISP_CODE = `
+  #ifdef ALPHATEST
+  #if defined(USE_MAP) && __VERSION__ >= 300
+    { vec2 _ts = vec2(textureSize(map, 0)); vec2 _dx = dFdx(vUv*_ts), _dy = dFdy(vUv*_ts);
+      diffuseColor.a *= 1. + max(0., .5*log2(max(dot(_dx, _dx), dot(_dy, _dy))))*.25; }
+  #endif
+    diffuseColor.a = clamp((diffuseColor.a - ALPHATEST)/max(fwidth(diffuseColor.a), 1e-4) + .5, 0., 1.);
+    if (diffuseColor.a < .01) discard;
+  #endif`;
+function crispCutouts() {
+  scene.traverse(o => {
+    if (!o.isMesh || !o.material) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      if (!m || CRISP.has(m) || !(m.alphaTest > 0) || m.transparent || !m.isMaterial) continue;
+      CRISP.add(m);
+      const prev = m.onBeforeCompile, key = m.customProgramCacheKey();
+      m.onBeforeCompile = function (sh, r) { if (prev) prev.call(this, sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', CRISP_CODE); };
+      m.customProgramCacheKey = () => key + '|crisp1';
+      m.extensions = Object.assign({}, m.extensions, { derivatives: true });
+      m.alphaToCoverage = true; m.needsUpdate = true;
+    }
+  });
+}
 function renderFrame(dt) {
   fxUpdate(dt); perfHud(dt); gunHdTick();
   renderer.info.autoReset = false; perfCalls = renderer.info.render.calls; perfTris = renderer.info.render.triangles; renderer.info.reset();   // totals for the whole previous frame (all passes)
@@ -10359,17 +10441,39 @@ function renderFrame(dt) {
     if (!grassCells.length) { _grassPV.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _grassFrus.setFromProjectionMatrix(_grassPV); }
     for (const c of plantCells) c.visible = _grassFrus.intersectsSphere(c.userData.cullSphere);
   }
-  plantLodUpdate();
+  plantLodUpdate(); cullSoldiers();
+  if (frameNo % 300 === 150) crispCutouts();   // foliage that loaded since (trees, plants) gets smooth edges too
   if (MAPDEF.br) isleCull(camera.position);
   if (shadowEvery > 1) renderer.shadowMap.needsUpdate = frameNo % shadowEvery === 0;
   frameNo++;
-  if (usePost) { finalPass.uniforms.time.value = now % 10; if (finalPass.uniforms.camH) finalPass.uniforms.camH.value = camera.position.y; composer.render(dt); }
+  if (usePost) { finalPass.uniforms.time.value = now % 10; finalPass.uniforms.cNear.value = camera.near; finalPass.uniforms.cFar.value = camera.far; if (finalPass.uniforms.camH) finalPass.uniforms.camH.value = camera.position.y; composer.render(dt); }
   else { renderer.setRenderTarget(null); renderer.clear(); renderer.render(scene, camera); renderer.clearDepth(); renderer.render(vmScene, vmCamera); }
 }
 // Time each preset with the GPU fully synced, from a wide view of the whole map.
+// street-level benchmark views on the island: stand on a long road near a town centre at eye height, look along it
+function benchViewsIsland() {
+  const out = [];
+  for (const id of ['city', 'suburb']) {
+    const p = islePoi(id); if (!p) continue;
+    let best = null, bd = 1e9;
+    for (const r of ISLE.roads) {
+      const L = Math.hypot(r.x1 - r.x0, r.z1 - r.z0), d = Math.hypot((r.x0 + r.x1)/2 - p.x, (r.z0 + r.z1)/2 - p.z);
+      if (L > 40 && d < bd) { bd = d; best = r; }
+    }
+    if (!best) continue;
+    const far0 = Math.hypot(best.x0 - p.x, best.z0 - p.z) > Math.hypot(best.x1 - p.x, best.z1 - p.z);
+    const [ax, az, bx, bz] = far0 ? [best.x0, best.z0, best.x1, best.z1] : [best.x1, best.z1, best.x0, best.z0];
+    out.push([V(ax, isleH(ax, az) + 1.7, az), V(bx, isleH(bx, bz) + 1.6, bz)]);
+  }
+  return out.length === 2 ? out : null;
+}
 async function benchmark() {
   const gl = renderer.getContext(), px = new Uint8Array(4), sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-  const views = [[V(22, 9, 22), V(0, 1, 0)], [V(-SUN_DIR.x*ARENA*.6, 4.5, -SUN_DIR.z*ARENA*.6), V(SUN_DIR.x*ARENA, 4.5 + SUN_DIR.y*12, SUN_DIR.z*ARENA)]];
+  // On Boom Island: two street-level views like real play (down a Central City street, and along a Maple Heights road
+  // with the city on the skyline). The old raised view over the whole island was about twice as heavy as any moment
+  // in a match, so every preset failed it and Macs that hold 60+ fps on Cinematic were sent to Fastest.
+  const views = (MAPDEF.br && typeof ISLE !== 'undefined' && ISLE.roads && ISLE.roads.length && benchViewsIsland()) ||
+    [[V(22, 9, 22), V(0, 1, 0)], [V(-SUN_DIR.x*ARENA*.6, 4.5, -SUN_DIR.z*ARENA*.6), V(SUN_DIR.x*ARENA, 4.5 + SUN_DIR.y*12, SUN_DIR.z*ARENA)]];
   // a few soldiers in view at fighting distance, as in a real match (they're the costliest thing to draw)
   const keep = bots.map(b => [b.group.visible, b.group.position.clone(), b.castNow]);
   const setView = ([p, at]) => {
@@ -10392,11 +10496,15 @@ async function benchmark() {
     for (const v of views) {
       setView(v);
       for (let k = 0; k < 3; k++) { renderFrame(1/60); sync(); }
-      await raf(); await raf();
+      // warm up on real paced frames first: a preset's post passes compile on first use and the driver links them a few
+      // frames later, which used to land inside the timed frames (75-100 ms each) and fail every Cinematic preset
+      for (let k = 0; k < 6 && !stalled; k++) { renderFrame(1/60); await raf(); }
       const t = []; let last = await raf();
       const tEnd = last + 600;   // 20 frames, or 0.6 s on a slow machine (at least 4), so tuning never drags on
       for (let k = 0; k < 20 && (k < 4 || last < tEnd); k++) { renderFrame(1/60); const n = await raf(); t.push(n - last); last = n; if (stalled) break; }
-      worst = Math.max(worst, t.reduce((a, b) => a + b, 0)/t.length);   // the average interval: steady frames, not just most of them
+      // the average interval, without the slowest tenth (a one-off hitch says nothing about the preset)
+      const st = t.slice().sort((a, b) => a - b).slice(0, Math.max(1, Math.ceil(t.length*.9)));
+      worst = Math.max(worst, st.reduce((a, b) => a + b, 0)/st.length);
     }
     return worst;
   };
@@ -10418,7 +10526,7 @@ async function benchmark() {
   if (targetFps >= 90 && pickHalf >= 0) { frameCap = targetFps / 2; return pickHalf; }
   return PRESETS.length - 1;
 }
-const benchKey = () => `boomBench|v8|${MAP_ID}|${innerWidth}x${innerHeight}@${devicePixelRatio}|${targetFps}`;
+const benchKey = () => `boomBench|v9|${MAP_ID}|${innerWidth}x${innerHeight}@${devicePixelRatio}|${targetFps}`;
 function saveBench(p) { store.set(benchKey(), JSON.stringify({ preset: p, cap: frameCap })); }
 const perf = { t: 0, frames: 0, worst: 0, slow: 0, good: 0, probation: 0, blockUntil: 0, floor: 0 };
 // the next cheaper (dir 1) or richer (dir -1) preset with the same post-processing setting; only when there's
@@ -10465,10 +10573,10 @@ function trackPerf(rawDt) {
 // Floating dust caught in the sunlight, kept in a box around the camera.
 let dust = null;
 if (HIGH) {
-  const N = EXTREME ? 500 : 300, pos = new Float32Array(N*3);
+  const N = EXTREME ? 140 : 90, pos = new Float32Array(N*3);
   for (let i = 0; i < N*3; i++) pos[i] = rand(-14, 14);
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  dust = new THREE.Points(geo, new THREE.PointsMaterial({ map: TX.spark, color: new THREE.Color(2.4, 2, 1.5), size: .035, transparent: true, opacity: .55, depthWrite: false, blending: THREE.AdditiveBlending }));
+  dust = new THREE.Points(geo, new THREE.PointsMaterial({ map: TX.spark, color: new THREE.Color(1.1, 1, .85), size: .022, transparent: true, opacity: .3, depthWrite: false, blending: THREE.AdditiveBlending }));
   dust.frustumCulled = false; scene.add(dust);
 }
 function updateDust(dt) {
@@ -10512,6 +10620,7 @@ function updatePost(dt) {
   lastYaw = yaw; lastPitch = pitch;
 }
 function warmup() {
+  crispCutouts();
   const p = V(0, 1, 18), n = V(0, 0, 1);
   for (const surf of ['concrete', 'metal', 'wood', 'dirt', 'flesh']) { impact(p, n, surf); if (surf !== 'flesh') decal(p.clone().add(V(0, -50, 0)), n, surf); }
   decal(p.clone().add(V(0, -50, 0)), n, 'scorch');

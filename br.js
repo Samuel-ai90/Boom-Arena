@@ -755,7 +755,10 @@ function brItemTemplate(it) {
     brBox(.36, .03, .26, BRM.dark, 0, .015, 0, g); const s = brBox(.36, .24, .02, BRM.dark, 0, .14, -.13, g); s.rotation.x = -.25;
     const scr = brBox(.32, .2, .005, BRM.screen(it.eq === 'uav' ? 0x2a8cff : 0xff5a2a), 0, .14, -.118, g); scr.rotation.x = -.25;
   }
-  g.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; } });
+  // ground loot is a clone of this template, and three.js clones userData through JSON: a gun's userData holds its
+  // parts, materials and textures, so every clone serialised them (textures to data URLs), a ~0.1-1 s stall each time
+  // a gun came into range. The template needs none of it.
+  g.traverse(o => { o.userData = {}; if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; } });
   BR_TPL.set(key, g);
   return g;
 }

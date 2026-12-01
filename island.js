@@ -748,7 +748,7 @@ function isleGenBuilding(cx, cz, w, d, floors, o = {}) {
 function isleSkyscraper(cx, cz, w, d, floors, gi = 0) {
   const lobby = isleGenBuilding(cx, cz, w, d, 1, { fh: 4.6, front: ['n', 's', 'e', 'w'], big: true, ext: MI.office, kind: 'office', tier: 2, roof: 'flat', roofGear: false });
   const y0 = 4.6, fh = 3.4, storeys = floors - 1, H = storeys * fh;
-  if (!MI.curtain) MI.curtain = new THREE.MeshStandardMaterial({ color: lin(0x1a222c), roughness: .06, metalness: .88, envMapIntensity: 1.65 });
+  if (!MI.curtain) MI.curtain = new THREE.MeshStandardMaterial({ color: lin(0x40505e), roughness: .1, metalness: .55, envMapIntensity: 1.8 });   // blue-grey curtain glass, not black
   const glass = MI.curtain, mull = MAT.metalDark, conc = MI.office;
   // structural concrete core (collision) sits behind the curtain wall
   block(cx, y0 + .05, cz, w - .85, H, d - .85, conc, 'concrete', { tile: 3.4, noMantle: true });
@@ -1451,7 +1451,7 @@ function islePBR() {
   for (const m of [MI.red, MI.white, MI.green, MI.blue, MI.cream, MI.grey]) pbrApply(m, 'weathered_plank_siding', { noMap: true, ns: 1.2 });
   pbrApply(MI.stone, 'concrete_wall_008', { tint: 0xd8cbb2 }); pbrApply(MI.army, 'concrete_wall_008', { tint: 0x9aa085 });
   pbrApply(MI.plank, 'weathered_plank_siding', { tint: 0xe0c8a8 });
-  pbrApply(MI.dirtRoad, 'gravel_road', { rep: 2.5, tint: 0x6e5a44 }); pbrApply(MI.road, 'asphalt_02', { rep: 2.5, tint: 0x5c5c58, ns: 1.45 });
+  pbrApply(MI.dirtRoad, 'gravel_road', { rep: 2.5, tint: 0x6e5a44 }); pbrApply(MI.road, 'asphalt_02', { rep: 2.5, tint: 0x8a8a84, ns: 1.45 });   // sunlit asphalt reads mid-grey, not black
   pbrApply(MI.pave, 'rectangular_paving', { rep: 1.2 }); pbrApply(MI.quay, 'concrete_floor_02', { rep: 2 });
   for (const m of MI.stucco) pbrApply(m, 'white_stucco', { tint: m.color.clone().convertLinearToSRGB().getHex() });
   pbrApply(MI.brickRed, 'red_brick_03'); pbrApply(MI.brickDark, 'red_brick_03', { tint: 0x9a8a82 });

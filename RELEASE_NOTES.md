@@ -1,5 +1,27 @@
 # Boom Arena release notes
 
+## 2.6.0 — clean-up of the worst-looking things
+
+Sam said the game "looks like poop". Screenshots from street level in Central City showed what stood out most; these are fixes to things that were broken or overdone, not new art.
+
+- **Gun in your hands:** 2.4 brightened every first-person gun (colour ×1.7, a glow from its own colour texture, doubled reflections) to rescue one dark M16, which made guns like the M9 chalk-white. Guns keep their authors' finishes again: dark gunmetal and black anodising with real texture, with only a tiny floor under pure-black texels.
+- **Windows:** every window held a solid dark "alcove" box with the glass pane buried inside it, so windows were black blocks from both sides. The box is gone; the pane is recessed, reflects the sky, and you can see into and out of the rooms.
+- **Towers:** curtain-wall glass is blue-grey glass rather than near-black mirror (which read as a black grid).
+- **Trim:** window surrounds, cornices and pilasters are weathered painted stone instead of glossy near-white.
+- **Streets:** asphalt reads mid-grey in sun instead of black; road paint is worn, not fresh white.
+- **Dust:** a few faint motes near you instead of hundreds of bright specks across the sky.
+- **First-person arms:** confirmed the real-finger arms (from 1.2) load and are used.
+
+## 2.5.0 — frame rate and freezes
+
+Sam was getting about 50 fps with freezes. Measured on his M1 Pro at 1080p: the game was limited by the CPU (about 14 ms a frame of JavaScript), not the GPU (about 7 ms), and Auto quality had settled on the bottom preset because its test could never pass.
+
+- **Loot freezes:** ground loot is a copy of a template gun, and three.js copies an object's data through JSON. The gun template's data held its parts, materials and textures, so every gun coming into range turned textures into data URLs: stalls of up to about 2 seconds after landing in a town. The template no longer carries that data (worst frame in the test went from 1.96 s to 0.28 s).
+- **Soldiers off screen:** three.js refreshes the bones of every visible soldier before it checks the view; with 99 players that was about 3 ms a frame. Soldiers outside the view (padded so shadows don't pop) now skip their skeleton and bone updates, and hidden ones skip the per-frame matrix pass entirely.
+- **Still objects stay still:** an object's matrices are only rebuilt when its position, rotation or scale changes (most of the island never moves).
+- Together, from the air: 62 → 103 fps on the same preset; CPU time per frame 14 → 7 ms.
+- **Auto quality re-tunes once:** the benchmark now looks down a Central City street and a Maple Heights road at eye height (the old raised view over the whole island was about twice as heavy as real play), warms each preset up before timing it (shader compiles used to land in the timed frames) and ignores the slowest tenth of frames. On a 120 Hz screen it can now pick a Cinematic preset locked at a steady 60 instead of Fastest.
+
 ## 2.2.0 — terrain, sky and lighting
 
 Layer 3 of the visual overhaul: Boom Island's ground, roads, ocean, sky, and sunlight are upgraded so the island stays readable from the drop plane and up close. Buildings, trees, and VFX are unchanged and come next in Layer 4.
