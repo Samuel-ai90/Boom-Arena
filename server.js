@@ -30,11 +30,11 @@ const PUBLIC = { '/': 'index.html', '/index.html': 'index.html', '/shared.js': '
 for (const f of ['three.min.js', 'GLTFLoader.js', 'SkeletonUtils.js', 'CopyShader.js', 'LuminosityHighPassShader.js', 'EffectComposer.js', 'ShaderPass.js', 'RenderPass.js', 'UnrealBloomPass.js']) PUBLIC['/vendor/three/' + f] = 'vendor/three/' + f;   // three.js r128 bundled locally (offline/desktop)
 for (const f of ['icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'favicon-64.png']) PUBLIC['/icons/' + f] = 'icons/' + f;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.webmanifest': 'application/manifest+json', '.png': 'image/png',
-  '.glb': 'model/gltf-binary', '.jpg': 'image/jpeg', '.json': 'application/json', '.webp': 'image/webp', '.woff2': 'font/woff2', '.m4a': 'audio/mp4' };
+  '.glb': 'model/gltf-binary', '.jpg': 'image/jpeg', '.json': 'application/json', '.webp': 'image/webp', '.woff2': 'font/woff2', '.m4a': 'audio/mp4', '.wav': 'audio/wav' };
 // operator models (soldier bodies) live in operators/: a list (operators.json) and one .glb per operator
 // fonts/ holds the bundled UI font (works offline)
 const publicFile = url => PUBLIC[url] || (/^\/(operators|props)\/[A-Za-z0-9_-]+\.(glb|json)$/.test(url) || /^\/textures\/(1k\/[a-z0-9_]+\.webp|2k\/[a-z0-9_]+\.(webp|jpg)|hdri\/[a-z0-9_]+\.(jpg|json))$/.test(url)
-  || /^\/lobby\/[a-z0-9_-]+\.(jpg|webp)$/.test(url) || /^\/fonts\/[a-z0-9_-]+\.woff2$/.test(url) || /^\/sounds\/(guns|fx)\/[a-z0-9_-]+\.m4a$/.test(url) || /^\/weapons\/[a-z0-9_-]+\.glb$/.test(url) || /^\/weapons\/hd\/[a-z0-9_-]+\.jpg$/.test(url) ? url.slice(1) : null);
+  || /^\/lobby\/[a-z0-9_-]+\.(jpg|webp)$/.test(url) || /^\/fonts\/[a-z0-9_-]+\.woff2$/.test(url) || /^\/sounds\/(guns|fx)\/[a-z0-9_-]+\.(m4a|wav)$/.test(url) || /^\/weapons\/[a-z0-9_-]+\.glb$/.test(url) || /^\/weapons\/hd\/[a-z0-9_-]+\.jpg$/.test(url) ? url.slice(1) : null);
 const fileCache = new Map();
 function optionalFiles() {
   const out = [];
@@ -289,6 +289,8 @@ function onMessage(c, m) {
       return;
     }
     const mode = MODES[m.mode] ? m.mode : 'ffa', map = WORLDS[m.map] ? m.map : 'any';
+    // a map this server doesn't have is refused, never swapped for another one
+    if (m.map && m.map !== 'any' && !WORLDS[m.map]) { c.sendJSON({ t: 'full', m: `This server doesn't have the map "${String(m.map).slice(0, 24)}".` }); return c.close(); }
     const code = typeof m.code === 'string' && CODE_RE.test(m.code.toUpperCase()) ? m.code.toUpperCase() : '';
     const room = findRoom(mode, map, m.prefer, code);
     if (room === 'full') { c.sendJSON({ t: 'full', m: `Match ${code} is full (${LIM.humans} players). Try again in a bit, or play a public match.` }); return c.close(); }

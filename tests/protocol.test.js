@@ -78,8 +78,13 @@ function client(hello) {
     ok(await until(() => P.welcome) && P.welcome.room !== H.welcome.room, 'public matchmaking leaves private matches alone');
     const J = client({ t: 'hello', name: 'Late', mode: 'ffa', code: B.welcome.code });
     ok(await until(() => J.welcome) && J.welcome.room === B.welcome.room, 'a public match\'s code joins it directly');
-    for (const m of [H, F, P, J]) m.ws.close();
-    await until(() => [H, F, P, J].every(m => m.closed)); await sleep(200);
+    const T = client({ t: 'hello', name: 'Towner', mode: 'tdm', map: 'town' });
+    ok(await until(() => T.welcome) && T.welcome.map === 'town' && T.welcome.mode === 'tdm', 'asking for Boom Town opens a Boom Town match');
+    const U = client({ t: 'hello', name: 'Lost', mode: 'tdm', map: 'nowhere' }); let uMsg = '';
+    U.ws.onmessage = e => { const d = JSON.parse(e.data); if (d.t === 'full') uMsg = d.m || ''; };
+    ok(await until(() => /map/.test(uMsg) || (U.closed && !U.welcome), 2000) && !U.welcome, 'a map the server does not have is refused, not swapped for another');
+    for (const m of [H, F, P, J, T, U]) try { m.ws.close(); } catch (e) {}
+    await until(() => [H, F, P, J, T].every(m => m.closed)); await sleep(200);
     const many = Array.from({ length: 10 }, () => client({ t: 'hello', name: 'x', mode: 'ffa' }));
     await sleep(800);
     ok(many.filter(m => m.closed).length >= 3, `per-address connection limit (${many.filter(m => m.closed).length} of 10 extra refused)`);

@@ -1,11 +1,49 @@
 # Boom Arena release notes
 
+## 2.7.6 — crisper gun, sharper textures
+
+- **Gun reflections:** your gun keeps its own darker reflection after the photo sky loads (it used to switch to the world's, whose bright horizon put a pale film on the receiver).
+- **Your gun stays solid when you aim:** the aim-down-sights blur used to soften the gun body itself, smearing it into the background so it looked see-through. Only the edges of the view soften now; the gun, sight and target stay sharp.
+- **Sharp textures everywhere:** the best texture filtering (16x) now reaches models that load after the start too (soldiers, guns, props); checked: 110 of 110 textures.
+- **Motion blur only if you turn it on** (Settings > Motion blur, off by default); the top preset no longer switches it on by itself.
+
+## 2.7.5 — soldiers move and react better
+
+- **Smoother movement:** a soldier only changes gait once their speed is clearly past the walk / run / sprint line (no more flicker when jogging around it), and the animations crossfade over about 0.3 s instead of snapping.
+- **Hits you can see:** a hit shoves the torso back and twists it toward the side it came from, peaking in 40 ms and settling by 0.35 s, bigger for heavier hits; a headshot snaps the head back.
+- **Bodies stay down** until that soldier respawns (or 8 s where there's no respawn) instead of vanishing at 2.2 s.
+- Soldiers pick up a little less sky reflection (cloth and skin read less shiny).
+
+## 2.7.4 — sound you can place
+
+- **3D sound:** other players' shots, footsteps, explosions, flashbangs, smoke, bullet impacts and grenade bounces come from where they happen (HRTF on headphones: left/right, in front or behind, above), and turn with you as you turn. Measured: a shot 20 m to your right is ~5.6 dB louder in the right ear; the same shot behind you is ~3 dB duller than in front. Your own gun, gun handling, menus and announcer stay centred. Distance falloff keeps each sound's own tuned curve.
+- **Reverb follows the space:** open streets stay dry; a narrow alley, a walled yard or the gas-station canopy get a tighter, brighter room sound and a quicker slap-back off the near walls. It eases over about a quarter second, so walking in and out never clicks. (Boom Town's buildings can't be entered, so these are its enclosed spaces.)
+- **Real footsteps per surface,** for you and the bots: concrete (streets and pavements), grass (lawns), metal (car roofs, containers) and wood (crates), plus landings. Enemy steps through a wall are muffled.
+- Boom Town's cars, containers and drums are metal and its crates wood (sparks, footsteps, and rounds get through them like the old maps' containers and crates); the gas-station canopy has a roof.
+
+## 2.7.3 — bug sweep and an honest lobby
+
+- The red/cyan colour fringe on edges is gone (it was still on).
+- Boom Town is in maps.json (the online server copy): asking the server for Boom Town opens Boom Town, and a map it doesn't have is refused instead of swapped for another. Its ground exports as concrete.
+- Tests now play Boom Town too (84 checks).
+- Lobby PLAY tab: Boom Town · Team Deathmatch, 4 v 4 with 7 bots; mode and map are shown, not offered as one-card pickers; a quiet line says online is off instead of live-looking ONLINE / INVITE buttons; your four are labelled a fireteam (4 of 8 in the match); bot difficulty is on the card.
+- Key names no longer mention Battle Royale or the island.
+
+## 2.7.2 — bots back, smoother 120 fps
+
+- Bots are back in Boom Town, using the realistic soldier (drawn realistic, like the guns).
+- Auto graphics now tunes from street level in the town and re-runs once; soldiers' shadows update every frame on small maps for smooth 120 Hz.
+
+## 2.7.1 — trees in Boom Town
+
+- 17 cartoon trees (green, lime, autumn orange and blossom pink) in the yards, the back gardens and where the yards open onto the streets. Their leaves are solid shapes, not see-through leaf cards, so nothing shimmers. Trunks are solid; you can walk under the leaves. The trees are from "Cartoon City Block" by Jungle Jim (CC-BY-4.0).
+
 ## 2.7.0 — cartoon look, crisp picture, and a fresh start on one small map
 
 Sam chose a cartoon world with real guns, and a picture with nothing to notice: no low resolution, grain, jagged edges, shimmering leaves or blocky shadows. Then: start again from one small map and rebuild from there.
 
 - **Boom Town** is the only map for now: a small cartoon town (about 68 × 68 m) for Team Deathmatch. A main street runs from the train station to the supermarket with a crossroads in the middle, an end street at each end where the teams spawn, back alleys and yards behind the shops, and cars, a lorry, a fire engine, containers, crates, drums and barriers as cover. Buildings and props are the CartoCity kit by DevPoly3D (CC-BY-4.0).
-- **No bots in matches** until the new characters arrive (the lobby still shows the old squad). Battle Royale and Boom Island are switched off (the code stays). Online play stays off.
+Battle Royale and Boom Island are switched off (the code stays). Online play stays off.
 - **Cartoon shading:** two-step light and shade, flatter textures on the old realistic materials, ink outlines on edges and silhouettes. Guns keep their realistic look. Settings › Display › Art style switches back to Realistic.
 - **Crisp picture:** never drawn below screen resolution on Retina, 4× multisampling, film grain off, leaves and fences with sharp anti-aliased edges, softer-edged shadows on bigger shadow maps.
 - The town's own painted textures keep their full detail (only old photo textures are flattened).

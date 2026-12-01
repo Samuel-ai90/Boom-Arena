@@ -1,6 +1,7 @@
 // Boom Town (2.7): one small cartoon town for Team Deathmatch.
 // Buildings, cars and street props are the CartoCity kit (props/town-kit.glb: "Low Poly City (CartoCity Pack)" by DevPoly3D,
-// CC-BY-4.0, textures resized). The colliders, streets and pavements are built straight away (BUILD.town -> buildTown);
+// CC-BY-4.0, textures resized); the trees are cut from "Cartoon City Block" by Jungle Jim (CC-BY-4.0, props/town-trees.glb,
+// tools/pack-town-trees.js). The colliders, streets and pavements are built straight away (BUILD.town -> buildTown);
 // the models load with the other models at boot (loadTownKit) and land on the colliders laid out here.
 //
 // Plan (metres, north = -z):  a main street runs north-south (|x| < 5) from the train station to the supermarket,
@@ -74,6 +75,14 @@ const TOWN_SCALE = { Cylinder002: .62, Cylinder003: .62, Cylinder004: .62, Cylin
   Cube042: 1.2, Cube043: 1.2, Cube044: 1.2, Cube045: 1.2 };
 const TOWN_MIRROR = { Cube017: true };   // its RESTAURANT sign is lettered back to front
 const TOWN_PAVE = .15;   // pavement height
+// what the props are made of (footsteps, bullet sparks and how far a round gets through, like the old maps' containers
+// and crates); anything not listed is concrete
+const TOWN_SURF = { Cube032: 'metal', Cube034: 'metal', Cube035: 'metal', Cube036: 'metal', Cube037: 'metal', Plane: 'metal', Cube039: 'metal',
+  Cube042: 'metal', Cube043: 'metal', Cube044: 'metal', Cube045: 'metal', Cylinder002: 'metal', Cylinder003: 'metal', Cylinder004: 'metal', Cylinder005: 'metal',
+  Cube040: 'metal', Cube041: 'metal', Cube: 'wood', crate_03: 'wood', crate_03001: 'wood', Cylinder006: 'wood', Cube033: 'wood',
+  kw_barriers_stand_white__1_: 'wood', kw_barriers_stand_white__1_001: 'wood' };
+const TOWN_LAWNS = [];   // [x0, z0, x1, z1] of each block's lawn (grass underfoot)
+const townLawn = (x, z) => TOWN_LAWNS.some(([x0, z0, x1, z1]) => x > x0 && x < x1 && z > z0 && z < z1);
 const TOWN_PUT = [];     // [piece, x, y, z, yaw, scale]: where the models go once loaded
 const TOWN_FACE = { s: 0, e: Math.PI/2, n: Math.PI, w: -Math.PI/2 };
 
@@ -89,7 +98,7 @@ function townPut(name, x, z, face, o = {}) {
   let ax = 1e9, az = 1e9, bx = -1e9, bz = -1e9;
   for (const [lx, lz] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) { const wx = lx*c + lz*s, wz = -lx*s + lz*c; ax = Math.min(ax, wx); bx = Math.max(bx, wx); az = Math.min(az, wz); bz = Math.max(bz, wz); }
   const h = (o.h || k.s[1])*sc;
-  solid(x + (ax + bx)/2, z + (az + bz)/2, bx - ax, bz - az, h, o.surface || 'concrete', false, y, { noMantle: o.noMantle !== false && h > 2.2, vaultOnly: o.vaultOnly });
+  solid(x + (ax + bx)/2, z + (az + bz)/2, bx - ax, bz - az, h, o.surface || TOWN_SURF[name] || 'concrete', false, y, { noMantle: o.noMantle !== false && h > 2.2, vaultOnly: o.vaultOnly });
 }
 // the raised pavements: blocks between the streets, and the strips the end buildings stand on
 const TOWN_SLABS = [];
@@ -98,6 +107,21 @@ for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
   TOWN_SLABS.push([sx > 0 ? 23.5 : -46, sz > 0 ? 4.5 : -21.5, sx > 0 ? 46 : -23.5, sz > 0 ? 21.5 : -4.5]);  // outer blocks
 }
 TOWN_SLABS.push([-60, 29, 60, 60], [-60, -60, 60, -29]);
+// trees (props/town-trees.glb): height and canopy radius in the file (its base is at 0); they're scaled to a set height
+const TOWN_TREE = { green: [1.25, .6], green_wide: [2.13, 1.03], green_round: [1.95, .94], autumn: [1.35, .66], autumn_wide: [2.13, 1.03],
+  lime: [1.3, .62], lime_wide: [2.14, 1.01], blossom: [1.44, .69] };
+const TOWN_TREES = [];   // [kind, x, y, z, yaw, scale]
+// Plant a tree h metres tall if its trunk is clear of every collider and its crown (above head height) stays out of walls.
+function townTree(kind, x, z, h) {
+  const [sh, sr] = TOWN_TREE[kind], sc = h/sh, r = sr*sc*.7, y = townGround(x, z), t = .3;
+  for (const b of boxes) {
+    if (b.maxY > y + .3 && x > b.minX - t - .2 && x < b.maxX + t + .2 && z > b.minZ - t - .2 && z < b.maxZ + t + .2) return false;
+    if (b.maxY > y + 2.4 && b.minY < y + h && x + r > b.minX && x - r < b.maxX && z + r > b.minZ && z - r < b.maxZ) return false;
+  }
+  TOWN_TREES.push([kind, x, y, z, Math.random()*6.28, sc]);
+  solid(x, z, t*2, t*2, h*.42, 'wood', false, y);
+  return true;
+}
 const townGround = (x, z) => TOWN_SLABS.some(([x0, z0, x1, z1]) => x > x0 && x < x1 && z > z0 && z < z1) ? TOWN_PAVE : 0;
 
 function buildTown() {
@@ -126,6 +150,7 @@ function buildTown() {
     solid(cx, cz, w, d, TOWN_PAVE, 'concrete', false, 0);
     if (Math.abs(z0) < 30 && Math.abs(z1) < 30) {   // a lawn inside each block (the buildings cover most of it)
       const lx0 = Math.max(x0, -A) + 1.6, lx1 = Math.min(x1, A) - 1.6, lz0 = z0 + 1.6, lz1 = z1 - 1.6;
+      TOWN_LAWNS.push([lx0, lz0, lx1, lz1]);
       lawnGeos.push(new THREE.PlaneGeometry(lx1 - lx0, lz1 - lz0).rotateX(-Math.PI/2).translate((lx0 + lx1)/2, TOWN_PAVE + .004, (lz0 + lz1)/2));
     }
   }
@@ -169,6 +194,7 @@ function buildTown() {
   townPut('Cube021', -28.4, 19.65 - 3.29, 's', { h: 1.2, solid: false });   // the gas station: walk under the canopy, the pumps are cover
   solid(-28.4, 16.36, 4.8, 1.1, 1.3, 'metal', false, TOWN_PAVE);
   for (const sx of [-1, 1]) solid(-28.4 + sx*3.55, 16.36, .45, .45, 5.6, 'metal', false, TOWN_PAVE);
+  solid(-28.4, 16.36, 8.2, 6.6, .8, 'metal', true, TOWN_PAVE + 4.8, { noMantle: true });   // the canopy roof (cover from above, and you hear the roof)
   townPut('Cube024', -39, 6.1 + 3.63, 'n', { scale: 1 });
 
   // ---- street cover ----
@@ -208,12 +234,25 @@ function buildTown() {
   townPut('Cube046', -15.2, 12.6, 's'); townPut('Cube', -17.6, 16.6, .3); townPut('Cylinder004', -13.2, 17.2, 0);
   townPut('Cube047', 15.5, 10.4, 's'); townPut('crate_03001', 13.4, 13.4, .5); townPut('Cylinder003', 17.6, 14, 0);
   townPut('Cube041', 6.2, 22.1, 'n'); townPut('Cube041', -6.2, -22.1, 's');
+
+  // ---- trees: yards, back gardens, the pavements where the yards open onto the streets ----
+  const KINDS = ['green', 'lime_wide', 'autumn', 'green_round', 'blossom', 'lime', 'autumn_wide', 'green_wide'];
+  let ki = 0, planted = 0, tried = 0;
+  for (const [x, z, h] of [
+    [16.8, -7.2, 5.4], [17.6, -13.6, 5], [13.6, -7, 5], [-16.8, -7.2, 5.4], [-17.6, -13, 5], [-13.4, -7.2, 5],   // inner yards
+    [-17.2, 19.4, 5.4], [-14, 19.6, 5], [-17.6, 11.6, 5], [17.4, 7.4, 5.4], [13.2, 7.4, 5], [17.6, 12.2, 5],
+    [26.5, -13.2, 6], [32, -13.2, 6.4], [-26.5, -12.4, 6], [-32, -12.4, 6.2], [26, 10.8, 6], [32.5, 10.8, 6.4], [-27, 8.5, 6], [-31.5, 9.2, 6.2],   // back gardens
+    [15.6, -5.2, 5.6], [-15.6, -5.2, 5.6], [15.6, 5.2, 5.6], [-15.6, 5.2, 5.6],                                  // where yards open onto the cross street
+    [10, -20.8, 5.6], [-10.5, -20.8, 5.6], [11, 20.8, 5.6], [-11.5, 20.8, 5.6],                                   // end streets, block side
+  ]) { tried++; if (townTree(KINDS[ki % KINDS.length], x, z, h*(.92 + Math.random()*.16))) { planted++; ki++; } }
+  TOWN_TREES.tried = tried;
 }
 
 // Load the kit and put every piece where buildTown said. A piece used once becomes one baked mesh; one used
 // many times becomes an InstancedMesh. Resolves with the number of meshes added.
 function loadTownKit() {
   if (MAP_ID !== 'town' || !TOWN_PUT.length) return Promise.resolve(0);
+  const trees = loadTownTrees();
   return new Promise(res => new THREE.GLTFLoader().load('props/town-kit.glb', gl => {
     gl.scene.updateMatrixWorld(true);
     const root = gl.scene.getObjectByName('RootNode') || gl.scene, kit = {}, box = new THREE.Box3(), _b = new THREE.Box3();
@@ -253,6 +292,26 @@ function loadTownKit() {
         scene.add(m); n++;
       }
     }
+    trees.then(t => res(n + t));
+  }, undefined, e => { console.warn('town kit failed', e); trees.then(res); }));
+}
+// one InstancedMesh per tree kind and material, bounded around all its copies
+function loadTownTrees() {
+  if (!TOWN_TREES.length) return Promise.resolve(0);
+  return new Promise(res => new THREE.GLTFLoader().load('props/town-trees.glb', gl => {
+    const o = new THREE.Object3D(), _v = new THREE.Vector3(); let n = 0;
+    for (const kind of Object.keys(TOWN_TREE)) {
+      const node = gl.scene.getObjectByName(kind), list = TOWN_TREES.filter(t => t[0] === kind); if (!node || !list.length) continue;
+      const mats = list.map(([, x, y, z, yaw, s]) => { o.position.set(x, y - .02, z); o.rotation.set(0, yaw, 0); o.scale.setScalar(s); o.updateMatrix(); return o.matrix.clone(); });
+      node.traverse(q => {
+        if (!q.isMesh) return;
+        const g = q.geometry; g.computeBoundingSphere(); const m = q.material; if (m.map) m.map.anisotropy = MAXANISO; m.envMapIntensity = .4; m.metalness = 0;
+        const im = new THREE.InstancedMesh(g, m, list.length); mats.forEach((mt, i) => im.setMatrixAt(i, mt)); im.instanceMatrix.needsUpdate = true;
+        const bb = new THREE.Box3(); for (const mt of mats) bb.expandByPoint(_v.setFromMatrixPosition(mt));
+        const sph = new THREE.Sphere(); bb.getBoundingSphere(sph); sph.radius += (g.boundingSphere.radius + g.boundingSphere.center.length())*Math.max(...list.map(t => t[5]));
+        g.boundingSphere = sph; im.castShadow = im.receiveShadow = true; im.name = 'town:tree:' + kind; scene.add(im); n++;
+      });
+    }
     res(n);
-  }, undefined, e => { console.warn('town kit failed', e); res(0); }));
+  }, undefined, e => { console.warn('town trees failed', e); res(0); }));
 }

@@ -554,10 +554,10 @@ const BIND_LABELS = {
   crouchHold: 'Crouch (hold) / slide', fire: 'Shoot', ads: 'Aim down sights', reload: 'Reload', primary: 'Primary weapon', secondary: 'Secondary weapon',
   swap: 'Swap weapon', inspect: 'Inspect weapon', melee: 'Melee', grenade: 'Lethal: frag (hold to cook) / claymore', tactical: 'Tactical: flashbang / smoke', breath: 'Hold breath (scoped)', scoreboard: 'Scoreboard',
   ksUav: 'Killstreak: UAV', ksCuav: 'Killstreak: Counter-UAV', ksAir: 'Killstreak: Airstrike', plate: 'Armor plate (hold, Warzone modes)',
-  interact: 'Interact: pick up, open, buy (Battle Royale)', map: 'Island map (Battle Royale)',
+  interact: 'Interact: pick up, open', map: 'Map',
 };
 const S = Object.assign({}, DEFAULT_SETTINGS, (() => { try { return JSON.parse(store.get('boomSettings', '{}')) || {}; } catch (e) { return {}; } })());
-// 2.7 art style: our own cartoon look for the world and soldiers (guns stay realistic: their materials define REALISTIC).
+// 2.7 art style: our own cartoon look for the world (guns and soldiers stay realistic: their materials define REALISTIC).
 // Patched into three.js's shared shader code before anything compiles: sunlight falls off in soft cel bands, photo
 // textures are flattened toward their broad colours (a painted look, not a filter), bumps are toned down. The ink
 // outlines are drawn in the final pass (FinalShader).
@@ -640,7 +640,7 @@ const BR_ENABLED = false;
 // 2.7: one map, the town (town.js). Every other entry above stays as a builder's settings but can't be loaded on its own.
 const ONE_MAP = 'town';
 for (const k in MAP_INFO) if (ONE_MAP && k !== ONE_MAP) MAP_INFO[k].poi = true;
-if (ONE_MAP) { store.set('boomOnline', '0'); try { sessionStorage.removeItem('boomDeploy'); } catch (e) {} }   // the island is offline only for now
+if (ONE_MAP) { store.set('boomOnline', '0'); try { sessionStorage.removeItem('boomDeploy'); } catch (e) {} }   // Boom Town is offline only for now
 const MAP_ID = (() => { const m = store.get('boomMap', 'town'); return MAP_INFO[m] && !MAP_INFO[m].poi && (BR_ENABLED || !MAP_INFO[m].br) ? m : ONE_MAP || 'yard'; })();
 if (!BR_ENABLED && store.get('boomMode', 'ffa') === 'br') store.set('boomMode', 'ffa');
 // Every player builds exactly the same map (props, grass, decals), which online play needs: world building draws
@@ -900,7 +900,7 @@ class HazePass extends THREE.Pass {
 }
 const FinalShader = {
   uniforms: { tDiffuse:{value:null}, tAO:{value:null}, aoK:{value:0}, exposure:{value:1.08}, hurt:{value:0}, time:{value:0}, texel:{value:new THREE.Vector2(1/1920, 1/1080)},
-    sunUv:{value:new THREE.Vector2(.5, .5)}, flare:{value:0}, ads:{value:0}, sharp:{value:sharpFor(pixelRatio)}, grain:{value:0}, sat:{value:MAPDEF.br ? 1.02 : 1.04}, split:{value:1},
+    sunUv:{value:new THREE.Vector2(.5, .5)}, flare:{value:0}, ads:{value:0}, sharp:{value:sharpFor(pixelRatio)}, grain:{value:0}, sat:{value:MAPDEF.br ? 1.02 : 1.04}, split:{value:0},
     tRays:{value:null}, raysK:{value:0}, tBloom:{value:null}, bloomK:{value:0}, tMask:{value:null}, blurVec:{value:new THREE.Vector2()},
     tHaze:{value:null}, hazeK:{value:0}, hazeCol:{value:new THREE.Color()}, sunHaze:{value:new THREE.Color()}, camH:{value:2},
     tDepth:{value:null}, inkK:{value:0}, cNear:{value:.1}, cFar:{value:1000} },
@@ -937,7 +937,7 @@ const FinalShader = {
         c=clamp(c+(c-nb*.25)*sharp, lo-.03, hi+.03);
       }
       // aim-down-sights: soften the edges of the view
-      float k=max(smoothstep(.06,.3,r2)*.5, gun*smoothstep(.004,.05,r2))*ads;   // ADS depth of field: near gun body soft, sight + target sharp
+      float k=smoothstep(.06,.3,r2)*.5*ads*(1.-gun);   // ADS depth of field: the edges of the view soften; your gun, sight and target stay sharp (2.7.6: blurring the gun body smeared it into the background, see-through)
       if (k>.01) {
         vec3 b=vec3(0.); vec2 rad=(.006+.012*k)*vec2(texel.x/texel.y,1.);
         b+=texture2D(tDiffuse,vUv+rad*vec2(.7,.7)).rgb+texture2D(tDiffuse,vUv+rad*vec2(-.7,.7)).rgb+texture2D(tDiffuse,vUv+rad*vec2(.7,-.7)).rgb+texture2D(tDiffuse,vUv+rad*vec2(-.7,-.7)).rgb;
@@ -994,7 +994,7 @@ const FinalShader = {
       gl_FragColor=vec4(c,1.);
     }`,
 };
-let composer = null, finalPass = null, bloomPass = null, raysPass = null, aoPass = null, hazePass = null, motionBlur = EXTREME;
+let composer = null, finalPass = null, bloomPass = null, raysPass = null, aoPass = null, hazePass = null, motionBlur = false;
 if (HIGH) {
   const size = renderer.getDrawingBufferSize(new THREE.Vector2());
   const params = { type: THREE.HalfFloatType, format: THREE.RGBAFormat };
@@ -1130,7 +1130,7 @@ scene.add(hemiLight);
     try {
       const pm = new THREE.PMREMGenerator(renderer); pm.compileEquirectangularShader();
       const env = pm.fromEquirectangular(tex).texture;
-      scene.environment = env; vmScene.environment = env; pm.dispose();
+      scene.environment = env; pm.dispose();   // (the gun keeps its own darker env from above: the photo sky's bright horizon would put a pale film on the receiver)
       hemiLight.intensity = MAP_ID === 'island' ? .5 : .34;   // island: stronger cool sky fill so shade and distant ground stay readable
     } catch (err) {}
     try {
@@ -3771,7 +3771,7 @@ spawns = spawns.map(([x, z]) => { const id = nearestNode(x, groundH(x, z), z); r
 // =====================================================================
 // Audio
 // =====================================================================
-let AC = null, master, verb, echoIn = null, deaf = null, compNode = null;
+let AC = null, master, verb, echoIn = null, deaf = null, compNode = null, verbOpen = null, verbRoom = null, slap = null, slapFb = null;
 // silent whenever the game isn't the window you're looking at (another tab, another app)
 let bgMuted = document.hidden || !document.hasFocus();
 function setBgMuted(m) {
@@ -3796,17 +3796,28 @@ function audio() {
   // a lowpass that's wide open until a blast goes off next to you
   deaf = AC.createBiquadFilter(); deaf.type = 'lowpass'; deaf.frequency.value = 20000;
   master.connect(deaf); deaf.connect(comp); comp.connect(AC.destination); compNode = comp;
-  // Short open-air reverb: a smooth exponential decay, low-passed as it fades (air soaks up the highs), so it adds
-  // space without the hissy wash a long raw-noise tail gives every sound
-  const conv = AC.createConvolver(), len = Math.floor(AC.sampleRate*.9), ir = AC.createBuffer(2, len, AC.sampleRate);
-  for (let ch = 0; ch < 2; ch++) {
-    const d = ir.getChannelData(ch); let lpS = 0;
-    for (let i = 0; i < len; i++) { const k = i/len, a = .25 + .7*k; lpS += (Math.random()*2 - 1 - lpS) * (1 - a); d[i] = lpS * Math.exp(-k*6.5) * (i < AC.sampleRate*.012 ? i/(AC.sampleRate*.012) : 1); }
-  }
-  conv.buffer = ir; verb = AC.createGain(); verb.gain.value = .11; verb.connect(conv); conv.connect(master);
-  // one slap-back off the surroundings (a gentle second, no ringing repeats), muffled like a distant wall
+  // Reverb: every wet sound feeds one bus, split between two tails that updateRoom() crossfades from what's around you.
+  // Open air: a smooth 0.9 s decay, low-passed as it fades (air soaks up the highs), so it adds space without the hissy
+  // wash a long raw-noise tail gives every sound. Room (alleys, yards, under a canopy): a shorter, brighter tail with the
+  // first quick reflections off close walls.
+  const mkIR = (secs, decay, smooth, early) => {
+    const len = Math.floor(AC.sampleRate*secs), ir = AC.createBuffer(2, len, AC.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = ir.getChannelData(ch); let lpS = 0;
+      for (let i = 0; i < len; i++) { const k = i/len, a = smooth(k); lpS += (Math.random()*2 - 1 - lpS) * (1 - a); d[i] = lpS * Math.exp(-k*decay) * (i < AC.sampleRate*.012 ? i/(AC.sampleRate*.012) : 1); }
+      if (early) early.forEach(([ms, v], j) => { const i = Math.floor(AC.sampleRate*ms/1000) + (j + ch) % 2*7; if (i < len) d[i] += (j + ch) % 2 ? v : -v; });
+    }
+    return ir;
+  };
+  const conv = AC.createConvolver(); conv.buffer = mkIR(.9, 6.5, k => .25 + .7*k);
+  const room = AC.createConvolver(); room.buffer = mkIR(.5, 7.5, k => .08 + .5*k, [[6, .5], [11, .42], [17, .36], [24, .3], [33, .22], [45, .15]]);
+  verb = AC.createGain(); verb.gain.value = 1;
+  verbOpen = AC.createGain(); verbOpen.gain.value = .11; verb.connect(verbOpen); verbOpen.connect(conv); conv.connect(master);
+  verbRoom = AC.createGain(); verbRoom.gain.value = 0; verb.connect(verbRoom); verbRoom.connect(room); room.connect(master);
+  // one slap-back off the surroundings (a gentle second, no ringing repeats), muffled like a distant wall; its delay
+  // follows how far the walls around you are (a far facade, or the walls of an alley)
   const d1 = AC.createDelay(1), fb = AC.createGain(), lp = AC.createBiquadFilter();
-  d1.delayTime.value = .19; fb.gain.value = .1; lp.type = 'lowpass'; lp.frequency.value = 900;
+  d1.delayTime.value = .19; fb.gain.value = .1; lp.type = 'lowpass'; lp.frequency.value = 900; slap = d1; slapFb = fb;
   echoIn = AC.createGain(); echoIn.gain.value = .55; echoIn.connect(d1); d1.connect(lp); lp.connect(fb); fb.connect(d1); lp.connect(master);
   loadShotRecordings();
   return AC;
@@ -3824,9 +3835,58 @@ function outNode(vol, pan = 0, wet = true) {
   node.connect(master); if (wet) node.connect(verb);
   return g;
 }
+// World sounds come from where they happen (2.7.4): a panner at the source (HRTF: left/right, front/behind and height on
+// headphones) and the listener riding the camera. Each sound keeps its own tuned distance curve (guns out to 85 m,
+// footsteps to 28 m), so the panner only places it (rolloff 0: no second distance drop on top of the tuned one). HRTF is
+// real work on the audio thread, so past 16 live voices new ones pan equal-power (still left/right, without the
+// front/back colour). Your own gun, gun handling, UI and announcer stay centred (outNode).
+let hrtfLive = [];
+function placeAt(pos, dur = 1) {
+  if (!AC.createPanner) { const p = AC.createStereoPanner(); p.pan.value = panFor(pos); return p; }
+  const p = AC.createPanner(), t = AC.currentTime;
+  if (hrtfLive.length > 8) hrtfLive = hrtfLive.filter(e => e > t);
+  const hrtf = hrtfLive.length < 16; if (hrtf) hrtfLive.push(t + dur + .3);
+  p.panningModel = hrtf ? 'HRTF' : 'equalpower'; p.distanceModel = 'inverse'; p.refDistance = 1; p.maxDistance = 1e4; p.rolloffFactor = 0;
+  if (p.positionX) { p.positionX.value = pos.x; p.positionY.value = pos.y; p.positionZ.value = pos.z; } else p.setPosition(pos.x, pos.y, pos.z);
+  return p;
+}
+// a world sound's input: dry through the panner; the reverb is fed before it (a room's echo comes from all around)
+function outAt(vol, pos, wet = true, dur = 1) {
+  const g = AC.createGain(); g.gain.value = vol;
+  const p = placeAt(pos, dur); g.connect(p); p.connect(master); if (wet) g.connect(verb);
+  return g;
+}
+const _lF = V(), _lU = V(), _lP = V(), _lQ = new THREE.Quaternion();
+function updateListener() {
+  if (!AC || bgMuted) return;
+  const L = AC.listener, t = AC.currentTime;
+  camera.getWorldPosition(_lP); camera.getWorldQuaternion(_lQ); _lF.set(0, 0, -1).applyQuaternion(_lQ); _lU.set(0, 1, 0).applyQuaternion(_lQ);
+  if (L.positionX) { const set = (a, v) => a.setTargetAtTime(v, t, .012);
+    set(L.positionX, _lP.x); set(L.positionY, _lP.y); set(L.positionZ, _lP.z); set(L.forwardX, _lF.x); set(L.forwardY, _lF.y); set(L.forwardZ, _lF.z); set(L.upX, _lU.x); set(L.upY, _lU.y); set(L.upZ, _lU.z); }
+  else { L.setPosition(_lP.x, _lP.y, _lP.z); L.setOrientation(_lF.x, _lF.y, _lF.z, _lU.x, _lU.y, _lU.z); }
+}
+// What's around you sets the reverb: an open street, between buildings, a narrow alley, under a canopy or a roof.
+// Eight short rays around you at head height and one up, every ~0.12 s; the mix eases over ~0.25 s, so walking
+// under cover or into an alley never clicks.
+const ROOM = { t: -1, k: 0, roof: 0, wall: 33 };
+function updateRoom() {
+  if (!AC || !verbOpen || bgMuted || now - ROOM.t < .12) return; ROOM.t = now;
+  // (the rays run a metre above your eyes: over cars, crates and tree trunks, which don't make a space sound enclosed)
+  const p = camera.position, y = p.y + 1, hits = []; let e = 0;
+  for (let i = 0; i < 8; i++) { const a = i*Math.PI/4, d = rayBoxes(p.x, y, p.z, Math.cos(a), 1e-5, Math.sin(a), 24); e += clamp((10 - d)/8, 0, 1); if (d < 24) hits.push(d); }
+  e /= 8;
+  const roof = rayBoxes(p.x, p.y, p.z, 1e-5, 1, 1e-5, 9) < 9 ? 1 : 0, k = clamp(e*1.3 + roof*.45, 0, 1), t = AC.currentTime;
+  hits.sort((a, b) => a - b);
+  const wall = hits.length >= 2 ? hits[hits.length >> 1] : 33;   // the typical distance to the walls around you
+  verbOpen.gain.setTargetAtTime(.11*(1 - .45*k), t, .08);
+  verbRoom.gain.setTargetAtTime(.3*k, t, .08);
+  slap.delayTime.setTargetAtTime(clamp(2*wall/343, .03, .19), t, .1);
+  slapFb.gain.setTargetAtTime(.1 + .14*e, t, .1);
+  ROOM.k = k; ROOM.roof = roof; ROOM.wall = wall;
+}
 // Each gun is a layered synth: a bright crack, a band-limited blast, a low pressure thump and a rumble tail.
 // [freq, duration, level]
-const _gs = V();
+const _gs = V(), _gp = V();
 const GUN_SFX = {
   pistol:  { crack: [3800, .03, .8],  body: [1700, .12, .65], thump: [160, .12, .8],  tail: .28, echo: .12 },
   magnum:  { crack: [3200, .035, 1],  body: [950, .22, 1],    thump: [95, .24, 1.25], tail: .6,  echo: .32 },
@@ -3871,9 +3931,10 @@ function loadShotRecordings() {
     fetch(`sounds/fx/${k}${FX_FILES[k] > 1 ? i : ''}.m4a`).then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(b => AC.decodeAudioData(b)).then(buf => { (FX_BUF[k] = FX_BUF[k] || []).push(buf); }).catch(() => {});
   for (const f of new Set(Object.values(SHOT_REC).map(r => r[0])))
     fetch(`sounds/guns/${f}.m4a`).then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(b => AC.decodeAudioData(b)).then(buf => { SHOT_BUF[f] = buf; }).catch(() => {});
+  loadStepRecordings();
 }
 // `walled`: there's a wall between you and the shooter, so you hear it muffled (and can tell it's not in the open)
-function gunSound(id, vol = 1, pan = 0, dist = 0, supp = false, walled = false) {
+function gunSound(id, vol = 1, pos = null, dist = 0, supp = false, walled = false) {
   if (bgMuted || !AC || vol < .01 || dist > 85) return;
   const tnow = AC.currentTime; shotVoices = shotVoices.filter(x => tnow - x < .12);
   if (shotVoices.length >= 14 && dist > 0) return;
@@ -3884,9 +3945,10 @@ function gunSound(id, vol = 1, pan = 0, dist = 0, supp = false, walled = false) 
   const lpf = AC.createBiquadFilter(); lpf.type = 'lowpass'; lpf.frequency.value = Math.min(supp ? 2400 : 600 + 17000*far, walled ? 1100 : 2e4);   // distance eats the crack; a suppressor or a wall muffles it
   const out = AC.createGain(); out.gain.value = vol*(supp ? .5 : 1)*(walled ? .7 : 1);
   let node = out;
-  if (AC.createStereoPanner) { const p = AC.createStereoPanner(); p.pan.value = clamp(pan, -1, 1); out.connect(p); node = p; }
-  lpf.connect(out); node.connect(master); node.connect(verb);
-  if (echoIn) { const e = AC.createGain(); e.gain.value = S.echo * (.6 + Math.min(1, dist*.03)) * (supp ? .15 : 1); node.connect(e); e.connect(echoIn); }
+  if (pos) { node = placeAt(pos, 1.5); out.connect(node); }   // someone else's gun: from where they are
+  else if (AC.createStereoPanner) { const p = AC.createStereoPanner(); p.pan.value = 0; out.connect(p); node = p; }   // yours: centred
+  lpf.connect(out); node.connect(master); out.connect(verb);
+  if (echoIn) { const e = AC.createGain(); e.gain.value = S.echo * (.6 + Math.min(1, dist*.03)) * (supp ? .15 : 1); out.connect(e); e.connect(echoIn); }
   const rec = SHOT_REC[id] || SHOT_REC.ar, buf = SHOT_BUF[rec[0]];
   if (buf) {   // the recording, a touch different every shot so full-auto doesn't sound like a loop
     const s = AC.createBufferSource(), g = AC.createGain();
@@ -3987,10 +4049,9 @@ function boom(pos, big = 1) {
   const dist = pos.distanceTo(camera.position)/big, far = 1/(1 + dist*.05), t = AC.currentTime + Math.min(.25, dist*big/343);
   const lpf = AC.createBiquadFilter(); lpf.type = 'lowpass'; lpf.frequency.value = 450 + 10000*far;
   const out = AC.createGain(); out.gain.value = clamp(2.4/(1 + dist*.06), 0, 1.5);
-  let node = out;
-  if (AC.createStereoPanner) { const p = AC.createStereoPanner(); p.pan.value = panFor(pos); out.connect(p); node = p; }
-  lpf.connect(out); node.connect(master); node.connect(verb);
-  if (echoIn) { const e = AC.createGain(); e.gain.value = .75; node.connect(e); e.connect(echoIn); }
+  const node = placeAt(pos, 3); out.connect(node);
+  lpf.connect(out); node.connect(master); out.connect(verb);
+  if (echoIn) { const e = AC.createGain(); e.gain.value = .75; out.connect(e); e.connect(echoIn); }
   const rec = FX_BUF.explosion;
   if (rec) { fxPlay('explosion', 1.5, { rate: rand(.78, .9)/Math.sqrt(big), at: t, dest: lpf }); fxPlay('explosion', .9, { rate: rand(.5, .58), at: t + .012, dest: lpf }); }   // the crack, then the same blast an octave down for weight
   else { src(.05, 'highpass', 2600, 1.3*far, lpf, t); src(.5, 'bandpass', 650, 2.4, lpf, t, .6); }
@@ -4013,19 +4074,54 @@ function deafen(k) {
 function clink(pos, vol) {
   if (bgMuted || !AC) return;
   const d = pos.distanceTo(camera.position); if (d > 30) return;
-  const t = AC.currentTime, out = outNode(vol/(1 + d*.15), panFor(pos), true);
+  const t = AC.currentTime, out = outAt(vol/(1 + d*.15), pos, true, .15);
   const o = AC.createOscillator(), g = AC.createGain(); o.type = 'triangle'; o.frequency.value = rand(2300, 3200);
   g.gain.setValueAtTime(.5, t); g.gain.exponentialRampToValueAtTime(.001, t + .07); o.connect(g); g.connect(out); o.start(t); o.stop(t + .08);
   src(.03, 'bandpass', 1800, 1.4, out, t, 2);
 }
-// Enemy footsteps, panned to where they are and muffled through walls
+// Footsteps and landings (2.7.4): recordings per surface, picked by what's under the foot: concrete (streets and
+// pavements), grass (lawns), wood (crates) and metal (car roofs, containers). You and the bots use the same mapping.
+// Recordings: Fantozzi and Kenney (CC0); metal by congusbongus with Eelke (CC BY 3.0), see the README. Until they load,
+// the old synth plays.
+const STEP_FILES = { concrete: 6, grass: 6, wood: 5, metal: 8 }, LAND_FILES = { concrete: 3, grass: 3, wood: 3, metal: 3 };
+const STEP_BUF = {}, LAND_BUF = {}, STEP_SURF = { concrete: 'concrete', scorch: 'concrete', grass: 'grass', dirt: 'grass', wood: 'wood', metal: 'metal' };
+const _stepLast = {}, _qs = [];
+function loadStepRecordings() {
+  for (const [set, files, kind] of [[STEP_BUF, STEP_FILES, 'step'], [LAND_BUF, LAND_FILES, 'land']]) for (const surf in files) for (let i = 1; i <= files[surf]; i++)
+    fetch(`sounds/fx/${kind}-${surf}-${i}.wav`).then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(b => AC.decodeAudioData(b)).then(buf => { (set[surf] = set[surf] || []).push(buf); }).catch(() => {});
+}
+// the surface under a point (feet): the top of whatever you stand on, else the ground (Boom Town's lawns are grass)
+function surfaceAt(p, r = .28) {
+  let g = groundH(p.x, p.z), surf = groundCollider ? groundCollider.surface : 'concrete';
+  for (const b of queryBoxes(p.x - r, p.z - r, p.x + r, p.z + r, _qs))
+    if (b.maxY <= p.y + .3 && b.maxY > g - 1e-3 && p.x > b.minX - r && p.x < b.maxX + r && p.z > b.minZ - r && p.z < b.maxZ + r) { g = b.maxY; surf = b.surface || surf; }
+  if (MAP_ID === 'town' && typeof townLawn === 'function' && Math.abs(g - TOWN_PAVE) < .05 && townLawn(p.x, p.z)) surf = 'grass';
+  return surf;
+}
+// one step (or landing) on a surface: at a world point (someone else) or centred (you); a different take each time
+function playStep(surf, vol, pos = null, land = false, muffle = false) {
+  if (bgMuted || !AC) return false;
+  const all = land ? LAND_BUF : STEP_BUF, key = STEP_SURF[surf] || 'concrete', list = all[key] || all.concrete;
+  if (!list || !list.length) return false;
+  let i = Math.floor(Math.random()*list.length); if (list.length > 1 && list[i] === _stepLast[key]) i = (i + 1) % list.length;
+  const buf = _stepLast[key] = list[i], s = AC.createBufferSource(); s.buffer = buf; s.playbackRate.value = rand(.93, 1.07);
+  let dest = pos ? outAt(vol, pos, false, buf.duration) : outNode(vol, 0, false);
+  if (muffle) { const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900; f.connect(dest); dest = f; }   // through a wall
+  s.connect(dest); s.start(); return true;
+}
+// your own steps and landings (vol is the old synth level; the recording plays a touch louder: it's mostly low thump)
+function playerStep(vol, land = false) {
+  if (!playStep(surfaceAt(player.pos), vol*1.1, null, land)) thud(land ? 400 : rand(300, 420), land ? .1 : .07, vol);
+}
+// Enemy footsteps, from where they are and muffled through walls
 const _fs = V();
 function footstep(b, d) {
   if (bgMuted || !AC || !player.alive) return;
   const open = clearLine(camera.position, _fs.set(b.pos.x, b.pos.y + 1, b.pos.z));
   const k = 1 - d/28, vol = k*k*(open ? .6 : .38);
   if (vol < .015) return;
-  const t = AC.currentTime, out = outNode(vol, panFor(b.pos), false);
+  if (playStep(surfaceAt(b.pos), vol*1.1, b.pos, false, !open)) return;
+  const t = AC.currentTime, out = outAt(vol, b.pos, false, .1);
   src(.07, 'bandpass', rand(250, 380)*(open ? 1 : .7), 2.3, out, t, 1.4);
   if (open) src(.03, 'highpass', 2600, .45, out, t);
 }
@@ -4151,7 +4247,7 @@ function impactSound(point, surface) {
   const dist = point.distanceTo(camera.position); if (dist > 40) return;
   if (FX_BUF.impact) {
     impactSndT = now; const [r, v] = IMPACT_REC[surface] || IMPACT_REC.concrete, lp = AC.createBiquadFilter();
-    lp.type = 'lowpass'; lp.frequency.value = 900 + 14000/(1 + dist*.15); lp.connect(outNode(Math.min(1, 2.2/(1 + dist*.3))*v, panFor(point), true));
+    lp.type = 'lowpass'; lp.frequency.value = 900 + 14000/(1 + dist*.15); lp.connect(outAt(Math.min(1, 2.2/(1 + dist*.3))*v, point, true, .4));
     fxPlay('impact', 1, { rate: r*rand(.88, 1.12), dest: lp });
     return;
   }
@@ -5982,11 +6078,12 @@ function setOperator(b, opId, skinId) {
       o.castShadow = true; o.receiveShadow = true; skinCull(o);
       const mats = (Array.isArray(o.material) ? o.material : [o.material]).map(m0 => {
         const m = m0.clone(), nm = (o.name + ' ' + (m.name || '')).toLowerCase();
+        if (TOON) m.defines = Object.assign({}, m.defines, { REALISTIC: '' });   // soldiers look like real people, like the guns (2.7.2)
         if (/visor/.test(nm)) { m.color = lin(0x111111); m.roughness = .15; m.metalness = .6; m.emissive = new THREE.Color(); b.visorMats.push(m); }
         else if (!/eye|lash|teeth|tongue|cornea|brow/.test(nm) && m.isMeshStandardMaterial) {
           if (!m.metalnessMap) m.metalness = Math.min(m.metalness, .3);
           if (!m.roughnessMap) m.roughness = Math.max(m.roughness, .5);
-          m.envMapIntensity = 1.18; if (op.avgL === undefined) op.avgL = texAvgLum(m.map); m.userData.avgL = op.avgL;
+          m.envMapIntensity = 1; if (op.avgL === undefined) op.avgL = texAvgLum(m.map); m.userData.avgL = op.avgL;
           for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap']) if (m[k]) { m[k].anisotropy = MAXANISO; m[k].minFilter = THREE.LinearMipmapLinearFilter; }
           // crisper surface relief (stitching, straps, plates) from the restored 2048 px normal maps
           if (m.normalMap) m.normalScale.set(1.35, 1.35*Math.sign(m.normalScale.y || 1));
@@ -6695,6 +6792,7 @@ function damage(v, amt, a, head, how) {
     if (v === player && v.armor <= 0) mech('armorBreak', 0, .5);
   }
   v.hp -= amt; v.lastHurt = now; v.flinch = Math.min(1, (v.flinch || 0) + amt/40);
+  if (!v.isPlayer) { v.hitT = now; v.hitK = clamp(Math.max(v.hitK && now - (v.hitT0 || 0) < .35 ? v.hitK : 0, amt/45), .35, 1); v.hitT0 = now; v.hitSide = Math.random() < .5 ? -1 : 1; if (head) v.headT = now; }
   if (a && a !== v) {
     (v.dmgBy || (v.dmgBy = new Map())).set(a, (v.dmgBy.get(a) || 0) + amt);
     if (teamMode() && !v.isPlayer && v.team === player.team) a.hurtAllyT = now;   // for the Savior medal
@@ -6829,7 +6927,7 @@ function playerShoot() {
   const vk = 1 - adsK*.55;
   RS.z.v += w.kick*10*vk; RS.px.v += w.kick*28*vk; RS.rl.v += rand(-1, 1)*w.kick*20*(1 - adsK*.7); RS.yw.v += rand(-1, 1)*w.kick*9*(1 - adsK*.5); RS.cam.v += w.vkick*7;
   RS.fov.v += Math.min(140, w.kick*1000)*(1 - adsK*.6)*(S.viewBob ? 1 : .4);   // a short FOV punch sells the shot without moving your aim
-  gunSound(w.snd, 1, 0, 0, w.supp); flashT = .05; shake = Math.min(.5, shake + w.kick*.5*(1 - adsK*.6)); if (!w.supp && bloomPass && bloomPass.enabled) GLOW.pulse = Math.max(GLOW.pulse, .22);   // Ultra: the muzzle flash blooms
+  gunSound(w.snd, 1, null, 0, w.supp); flashT = .05; shake = Math.min(.5, shake + w.kick*.5*(1 - adsK*.6)); if (!w.supp && bloomPass && bloomPass.enabled) GLOW.pulse = Math.max(GLOW.pulse, .22);   // Ultra: the muzzle flash blooms
   if (w.snd === 'pistol' && AC && !bgMuted) { const t = AC.currentTime + .018, d = outNode(.22, .15, false); src(.018, 'bandpass', 5200, .9, d, t, 6); src(.025, 'bandpass', 2600, .6, d, t + .03, 4); }   // slide cycling: a crisp metallic clack
   rumble(Math.min(1, w.kick*4), Math.min(1, w.kick*7), w.pellets > 1 || w.bolt ? 140 : 60);
   const gu = guns[weapon].userData;
@@ -7911,7 +8009,7 @@ const _fb = V(), _fe = V(), _fd = V(), FLASH_WHITE = new THREE.Color(7, 7, 6.5);
 function flashBang(p, owner) {
   const pos = _fb.copy(p); pos.y += .12;
   if (AC && !bgMuted) {
-    const dist = pos.distanceTo(camera.position), far = 1/(1 + dist*.05), t = AC.currentTime + Math.min(.2, dist/343), out = outNode(clamp(2/(1 + dist*.07), 0, 1.3), panFor(pos), true);
+    const dist = pos.distanceTo(camera.position), far = 1/(1 + dist*.05), t = AC.currentTime + Math.min(.2, dist/343), out = outAt(clamp(2/(1 + dist*.07), 0, 1.3), pos, true, 1.2);
     src(.04, 'highpass', 3200, 2.2*far, out, t); src(.3, 'bandpass', 1900, 2, out, t, .8); src(.9, 'lowpass', 500, 1.2, out, t + .01);
     if (echoIn) { const e = AC.createGain(); e.gain.value = .5; out.connect(e); e.connect(echoIn); }
   }
@@ -7935,7 +8033,7 @@ function flashBang(p, owner) {
 const smokes = [], SMOKE_TINT = lin(0xc9cdd2);
 function popSmoke(p) {
   smokes.push({ x: p.x, y: Math.max(0, p.y - NR), z: p.z, t0: now, until: now + 16, acc: 0, r: 1 });
-  if (AC && !bgMuted && p.distanceTo(camera.position) < 40) src(1.4, 'highpass', 2500, .5/(1 + p.distanceTo(camera.position)*.1), outNode(1, panFor(p), false), AC.currentTime);
+  if (AC && !bgMuted && p.distanceTo(camera.position) < 40) src(1.4, 'highpass', 2500, .5/(1 + p.distanceTo(camera.position)*.1), outAt(1, p, false, 1.5), AC.currentTime);
   for (let i = 0; i < 22; i++) particle(TX.smoke, V(p.x + rand(-.5, .5), p.y + rand(.1, 1), p.z + rand(-.5, .5)), V(rand(-1.5, 1.5), rand(.3, 1.4), rand(-1.5, 1.5)), rand(3, 4.5), rand(1.5, 2.4), 1, SMOKE_TINT, false, 0, .9, 1);
 }
 function updateSmokes(dt) {
@@ -8180,7 +8278,7 @@ function updatePlayer(dt) {
   let mantled = false;
   if (P.mantle) {
     stepMantle(P, dt); mantled = true; sprintK = clamp(smoothDamp(SD.sprint, 0, 12, dt), 0, 1);
-    if (!P.mantle) { P.onGround = true; RS.dip.v -= .5; RS.mv.v -= .9; thud(380, .08, .3); }
+    if (!P.mantle) { P.onGround = true; RS.dip.v -= .5; RS.mv.v -= .9; playerStep(.22, true); }
   } else {
     const canStand = ceilingAt(P.pos, .3, P.pos.y + .4) - P.pos.y >= STAND_H;
     // jump, or vault / climb / dive through a window when there's something in front of you
@@ -8253,7 +8351,7 @@ function updatePlayer(dt) {
         if (P.landSpeed > 2.5) {   // landing: the camera dips and springs back, the gun bounces, hard landings slow you for a moment
           const k = Math.min(1, (P.landSpeed - 2.5)/10);
           RS.dip.v -= .4 + 1.7*k; RS.mv.v -= .8 + 2.2*k; RS.cam.v -= .3*k;
-          if (P.landSpeed > 5) thud(400, .1, .35);
+          if (P.landSpeed > 5) playerStep(.3, true);
           if (P.landSpeed > 9) landSlowT = .25;
         }
         P.landSpeed = 0; lastGroundT = now; jumpedAir = false;
@@ -8269,7 +8367,7 @@ function updatePlayer(dt) {
   moveK += ((walking ? Math.min(1.25, hs/6.5) : 0) - moveK) * Math.min(1, dt*8);
   if (walking && hs > .3) {
     bob += dt*hs*(stance === 'crouch' ? 2 : adsK > .5 ? 1.7 : sprintK > .5 ? 1.28 : 1.4);   // one step per half cycle
-    if (Math.floor(bob/Math.PI) !== lastStep) { lastStep = Math.floor(bob/Math.PI); thud(rand(300, 420), .07, sprintK > .5 ? .3 : stance === 'crouch' ? .08 : .18); }
+    if (Math.floor(bob/Math.PI) !== lastStep) { lastStep = Math.floor(bob/Math.PI); playerStep(sprintK > .5 ? .3 : stance === 'crouch' ? .08 : .18); }
   }
   if (reloadUntil > 0 && now >= reloadUntil) finishReloadStep();
   // armor plate: hold the key; a plate goes in every ~1 s until you're full, out of plates, or let go
@@ -8410,7 +8508,7 @@ function updateBot(b, dt) {
     const k2 = Math.max(0, Math.min(1, (now - b.dieT - .22) / .5)), e2 = k2*k2*(3 - 2*k2);   // knees go first, then the body follows down
     b.group.rotation.x = -e2 * Math.PI/2 * .92 * b.fallDir; b.group.position.y = b.pos.y - e*.12;
     if (b.mixer) { b.mixer.update(dt*.3); poseLayer(b, dt, true); }
-    if (now - b.dieT > 2.2) b.group.visible = false;
+    if (b.respawnAt === Infinity && now - b.dieT > 8) b.group.visible = false;   // (otherwise the body stays until they respawn)
     if (now >= b.respawnAt) respawn(b);
     return;
   }
@@ -8595,7 +8693,7 @@ function updateBot(b, dt) {
       }
       tracer(_m, _end, onHit); kcEvent('shot', b, _end, hit ? 'flesh' : '');
       const dd = player.pos.distanceTo(b.pos);
-      gunSound(bw.snd, clamp(1.5/(1 + dd*.08), 0, 1), panFor(b.pos), dd, false, dd > 3 && !clearLine(camera.position, _gs.set(b.pos.x, b.pos.y + 1.5, b.pos.z)));
+      gunSound(bw.snd, clamp(1.5/(1 + dd*.08), 0, 1), _gp.set(b.pos.x, b.pos.y + 1.45, b.pos.z), dd, false, dd > 3 && !clearLine(camera.position, _gs.set(b.pos.x, b.pos.y + 1.5, b.pos.z)));
       if (hit) damage(t, bp.dmg * DIFF[S.difficulty].dmg * (bw.pellets > 1 ? falloff(bw, dist) : 1) * rand(.9, 1.1), b, false);
     }
   }
@@ -8650,7 +8748,7 @@ function kcEnd(quiet) {
   KC.avatar.group.visible = false; KC.avatar.group.rotation.set(0, 0, 0);
   // put the live soldiers back the way the match has them (the next update re-poses them)
   for (const b of bots) {
-    b.group.visible = b.alive || (b.dieT !== undefined && now - b.dieT < 2.2 && b.netId !== -1);
+    b.group.visible = b.alive || (b.dieT !== undefined && (b.respawnAt < Infinity || now - b.dieT < 8) && b.netId !== -1);
     if (!NET.on) { b.crouchAmt = b.crouchAmt || 0; b.slideAmt = 0; }
     b.flash = 0; if (b.flashSprite) b.flashSprite.visible = false;
   }
@@ -8705,7 +8803,7 @@ function kcUpdate(dt) {
     const pt = ev.p.clone(), flesh = ev.x === 'flesh';
     tracer(_m, ev.p, flesh ? () => impact(pt, V(0, 1, 0), 'flesh') : null);
     const d = _m.distanceTo(camera.position), w = WEAPONS[body.wid] || WEAPONS[0];
-    gunSound(w.snd, clamp(1.6/(1 + d*.06), 0, 1), 0, d);
+    gunSound(w.snd, clamp(1.6/(1 + d*.06), 0, 1), _m, d);
   }
   // camera: behind the killer's shoulder, looking past them at you
   if (killerPose) {
@@ -8843,8 +8941,13 @@ function poseLayer(b, dt, dead) {
     for (const x of P.ul) bend(x, -a); for (const x of P.ll) bend(x, kb); for (const x of P.ft) bend(x, -(kb - a)*.9);
     lean += .2*c - .5*sl;
   }
-  const spine = (lean - pitch - .3*b.flinch)/Math.max(1, P.sp.length);   // positive leans forward; aiming up leans back
-  for (const x of P.sp) bend(x, spine);
+  // hit reaction: the torso is shoved back and twisted toward the side it was hit on, fast in (40 ms), eased out by
+  // 0.35 s; a headshot also snaps the head back. Readable at 10-20 m, gone before it fights the aim.
+  const ht = now - (b.hitT || -9), env = dead ? 0 : ht < .04 ? ht/.04 : ht < .35 ? Math.pow(1 - (ht - .04)/.31, 2) : 0, hk = env*(b.hitK || 0);
+  const spine = (lean - pitch - .3*b.flinch - .55*hk)/Math.max(1, P.sp.length);   // positive leans forward; aiming up leans back
+  for (const x of P.sp) { bend(x, spine); if (hk > .01) x.rotateY(.12*hk*(b.hitSide || 1)); }
+  const hh = now - (b.headT || -9);
+  if (P.head && !dead && hh < .3) bend(P.head, -.7*(hh < .03 ? hh/.03 : Math.pow(1 - (hh - .03)/.27, 2)));
   if (P.head && dead) bend(P.head, .5*Math.min(1, (now - (b.dieT || 0))/.5));
   // hips drop with the crouch (just enough to keep the feet planted); the gun and name tag come down too and tilt to the aim
   let drop = 0;
@@ -8861,10 +8964,19 @@ function animateSoldier(b, dt, sp, back, twist, near, lod = 1) {
   if (!b.mixer) return;
   // far away: animate every 2nd / 4th frame (with the time saved up), nobody can tell at that distance
   if (lod > 1) { b.animAcc = (b.animAcc || 0) + dt; b.animN = ((b.animN || 0) + 1) % lod; if (b.animN) return; dt = b.animAcc; b.animAcc = 0; }
-  const sprint = !!b.acts.Sprint && sp >= 6.4;
-  ANIM_T.Idle = sp < .4 ? 1 : 0; ANIM_T.Walk = sp >= .4 && sp < 2.5 ? 1 : 0; ANIM_T.Run = sp >= 2.5 && !sprint ? 1 : 0; ANIM_T.Sprint = sprint ? 1 : 0;
+  // the gait only changes once the speed is clearly past a threshold (a band either side), so a soldier jogging around
+  // the walk/run line doesn't flicker between the two; the clips then crossfade over about 0.3 s
+  const g0 = b.gait || 'Idle', up = (lim, n) => sp >= lim + .25 ? n : null, down = (lim, n) => sp < lim - .25 ? n : null;
+  let gait = g0;
+  if (g0 === 'Idle') gait = up(6.4, 'Sprint') || up(2.5, 'Run') || up(.4, 'Walk') || 'Idle';
+  else if (g0 === 'Walk') gait = up(6.4, 'Sprint') || up(2.5, 'Run') || down(.4, 'Idle') || 'Walk';
+  else if (g0 === 'Run') gait = up(6.4, 'Sprint') || down(.4, 'Idle') || down(2.5, 'Walk') || 'Run';
+  else gait = down(.4, 'Idle') || down(2.5, 'Walk') || down(6.4, 'Run') || 'Sprint';
+  if (gait === 'Sprint' && !b.acts.Sprint) gait = 'Run';
+  b.gait = gait;
+  for (const n in ANIM_T) ANIM_T[n] = n === gait ? 1 : 0;
   for (const n in b.acts) {
-    b.w[n] += (ANIM_T[n] - b.w[n]) * Math.min(1, dt*8); b.acts[n].setEffectiveWeight(b.w[n]);
+    b.w[n] += (ANIM_T[n] - b.w[n]) * Math.min(1, dt*3.5); b.acts[n].setEffectiveWeight(b.w[n]);
     if (n === 'Walk') b.acts[n].timeScale = (back ? -1 : 1) * clamp(sp/CLIP_SPEED.Walk, .7, 2);
     if (n === 'Run') b.acts[n].timeScale = (back ? -1 : 1) * clamp(sp/CLIP_SPEED.Run, .62, 1.2);
     if (n === 'Sprint') b.acts[n].timeScale = (back ? -1 : 1) * clamp(sp/CLIP_SPEED.Sprint, .7, 1.15);
@@ -10011,7 +10123,7 @@ function netSnapshot(m) {
     const last = b.snaps[b.snaps.length - 1];
     if (last && (!(last.fl & 1) && (s.fl & 1) || Math.hypot(s.x - last.x, s.z - last.z) > 6)) b.snaps.length = 0;   // respawned or teleported: no gliding across the map
     b.snaps.push(s); if (b.snaps.length > 30) b.snaps.shift();
-    if (s.hp < b.hp - 1 && b.alive) b.flinch = Math.min(1, (b.flinch || 0) + (b.hp - s.hp)/40);
+    if (s.hp < b.hp - 1 && b.alive) { b.flinch = Math.min(1, (b.flinch || 0) + (b.hp - s.hp)/40); b.hitT = now; b.hitK = clamp((b.hp - s.hp)/45, .35, 1); b.hitSide = Math.random() < .5 ? -1 : 1; }
     b.hp = s.hp;
     if (WEAPONS[s.w] && s.w !== b.wid && WEAPONS[s.w].slot !== undefined) setAvatarGun(b, s.w);
   }
@@ -10078,7 +10190,7 @@ function netEvent(e) {
       tracer(_m, end, surf ? () => { impact(pt, surf === 'flesh' ? V(0, 1, 0) : n, surf); if (surf !== 'flesh') decal(pt, n, surf); } : null);
       kcEvent('shot', b, end, surf === 'flesh' ? 'flesh' : '');
       const w = WEAPONS[e.w] || WEAPONS[0], d = player.pos.distanceTo(b.pos);
-      gunSound(w.snd, clamp(1.5/(1 + d*.08), 0, 1), panFor(b.pos), d, !!e.sup, d > 3 && !clearLine(camera.position, _gs.set(b.pos.x, b.pos.y + 1.5, b.pos.z)));
+      gunSound(w.snd, clamp(1.5/(1 + d*.08), 0, 1), _gp.set(b.pos.x, b.pos.y + 1.45, b.pos.z), d, !!e.sup, d > 3 && !clearLine(camera.position, _gs.set(b.pos.x, b.pos.y + 1.5, b.pos.z)));
       break;
     }
     case 'br': { const b = NET.fid.get(e.i); if (b && b.alive) botReload(b, clamp(num(e.d, 2), .3, 6)); break; }
@@ -10259,7 +10371,7 @@ const netMapHash = () => mapHash(exportMapData()[MAP_ID].boxes);
 // copy(JSON.stringify(exportMapData())) in the browser console, then paste the result over that map's entry.
 function exportMapData() {
   const SURF = ['concrete', 'metal', 'wood', 'dirt', 'flesh', 'scorch'], r = v => Math.round(v*1000)/1000;
-  return { [MAP_ID]: { arena: ARENA, ground: SURF.includes(MAPDEF.ground) ? MAPDEF.ground : 'dirt',
+  return { [MAP_ID]: { arena: ARENA, ground: SURF.includes(MAPDEF.ground) ? MAPDEF.ground : MAPDEF.ground === 'town' ? 'concrete' : 'dirt',
     boxes: boxes.map(b => [r(b.minX), r(b.minY), r(b.minZ), r(b.maxX), r(b.maxY), r(b.maxZ), (b.pass ? 1 : 0) | (b.noMantle ? 2 : 0) | (b.noDecal ? 4 : 0), Math.max(0, SURF.indexOf(b.surface))]),
     spawns: spawns.map(s => s.map(r)), navNodes: NAV.count } };
 }
@@ -10343,12 +10455,20 @@ function recompileAll() {
   const mark = o => { for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) if (!seen.has(m)) { seen.add(m); m.needsUpdate = true; } };
   scene.traverse(mark); vmScene.traverse(mark);
 }
+// every world / gun / soldier texture gets the best anisotropic filter this GPU has: at startup, on every preset change,
+// and every few seconds for whatever loaded since (operators, guns, props); textures already done are skipped
+const ANISO_DONE = new WeakSet();
+function anisoSweep() {
+  const bump = t => { if (!t || ANISO_DONE.has(t)) return; ANISO_DONE.add(t); if ((t.anisotropy || 0) < MAXANISO) { t.anisotropy = MAXANISO; t.needsUpdate = true; } };
+  const walk = root => root.traverse(o => { for (const m of [].concat(o.material || [])) if (m) for (const k of ['map','normalMap','roughnessMap','metalnessMap','aoMap','bumpMap','emissiveMap']) bump(m[k]); });
+  walk(scene); walk(vmScene);
+}
 function applyPreset(i) {
   preset = clamp(i, 0, PRESETS.length - 1);
   const P = PRESETS[preset];
   setPost(P.post || (TOON && !!composer));   // cartoon: every preset goes through the final pass (outlines); costly effects still follow the preset
   if (Math.abs(pixelRatio - drsPr(P.pr)) > .001) { pixelRatio = drsPr(P.pr); applyPixelRatio(); }
-  motionBlur = !!P.motion && EXTREME;
+  motionBlur = !!P.motion;   // the preset allows it; it only draws when Settings > Motion blur is on (off by default)
   if (raysPass) { raysPass.rays = P.post && P.rays > 0; raysPass.blur.uniforms.rayCount.value = Math.max(8, Math.round(48 * (P.rays || 0))); raysPass.sunVis = 0; }
   if (bloomPass) { bloomPass.enabled = P.post && P.bloom; finalPass.uniforms.bloomK.value = bloomPass.enabled ? 1 : 0; }
   if (aoPass) aoPass.on = !!(P.post && P.ao) && S.ao !== false;
@@ -10362,7 +10482,9 @@ function applyPreset(i) {
   FX_LEVEL = P.post ? 2 : P.name === 'Fastest' || P.name === 'Mobile' ? 0 : 1;
   sun.shadow.radius = 1.1;   // 2.7: crisp, clean shadow edges (a wider PCF radius showed stepped bands at the edge)
   sun.shadow.normalBias = P.shadow >= 4096 ? .02 : .035;
-  shadowEvery = P.every; renderer.shadowMap.autoUpdate = P.every === 1; renderer.shadowMap.needsUpdate = true;
+  // small maps: the soldiers' shadows move every frame (every other frame looks steppy at 120 Hz, and the static
+  // shadows are cached, so this costs next to nothing); the island keeps the preset's rate
+  shadowEvery = MAPDEF.br ? P.every : 1; renderer.shadowMap.autoUpdate = shadowEvery === 1; renderer.shadowMap.needsUpdate = true;
 
   if (grassMesh) { grassMesh.count = Math.round(grassMax * P.grass); grassFar.value = 20 + 10*P.grass; }
   for (const c of grassCells) c.count = Math.round(c.userData.max * P.grass);
@@ -10370,12 +10492,7 @@ function applyPreset(i) {
   if (grassClump) grassClump.count = Math.round(grassClumpMax * P.grass);
   for (const c of grassClumpCells) c.count = Math.round(c.userData.max * P.grass);
   for (const L of plantLods) if (L.first) { L.limit = Math.round(L.max * P.grass); PLOD.dirty = true; }
-  if (!applyPreset._aniso) {   // once: give every world/gun texture the max anisotropic filter this GPU supports
-    const seen = new Set();
-    const bump = t => { if (t && !seen.has(t)) { seen.add(t); if ((t.anisotropy || 0) < MAXANISO) { t.anisotropy = MAXANISO; t.needsUpdate = true; } } };
-    const walk = root => root.traverse(o => { for (const m of [].concat(o.material || [])) if (m) for (const k of ['map','normalMap','roughnessMap','metalnessMap','aoMap','bumpMap','emissiveMap']) bump(m[k]); });
-    walk(scene); walk(vmScene); applyPreset._aniso = true;
-  }
+  anisoSweep();
   const oct = P.post ? (EXTREME ? 6 : 5) : 4;   // fixed per side, so stepping presets never recompiles the sky
   if (skyMat.defines.CLOUD_OCT !== oct) { skyMat.defines.CLOUD_OCT = oct; skyMat.needsUpdate = true; }
 }
@@ -10449,8 +10566,9 @@ function renderFrame(dt) {
     if (!grassCells.length) { _grassPV.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _grassFrus.setFromProjectionMatrix(_grassPV); }
     for (const c of plantCells) c.visible = _grassFrus.intersectsSphere(c.userData.cullSphere);
   }
-  plantLodUpdate(); cullSoldiers();
-  if (frameNo % 300 === 150) crispCutouts();   // foliage that loaded since (trees, plants) gets smooth edges too
+  plantLodUpdate(); cullSoldiers(); updateListener(); updateRoom();
+  if (frameNo % 300 === 150) crispCutouts();
+  if (frameNo % 300 === 75) anisoSweep();   // foliage that loaded since (trees, plants) gets smooth edges too
   if (MAPDEF.br) isleCull(camera.position);
   if (shadowEvery > 1) renderer.shadowMap.needsUpdate = frameNo % shadowEvery === 0;
   frameNo++;
@@ -10480,7 +10598,9 @@ async function benchmark() {
   // On Boom Island: two street-level views like real play (down a Central City street, and along a Maple Heights road
   // with the city on the skyline). The old raised view over the whole island was about twice as heavy as any moment
   // in a match, so every preset failed it and Macs that hold 60+ fps on Cinematic were sent to Fastest.
+  // Boom Town: at eye height, up the main street from the south end street, and along the cross street
   const views = (MAPDEF.br && typeof ISLE !== 'undefined' && ISLE.roads && ISLE.roads.length && benchViewsIsland()) ||
+    (MAP_ID === 'town' && [[V(0, 1.7, 26), V(0, 1.6, -20)], [V(-30, 1.7, 1.5), V(30, 1.6, -1)]]) ||
     [[V(22, 9, 22), V(0, 1, 0)], [V(-SUN_DIR.x*ARENA*.6, 4.5, -SUN_DIR.z*ARENA*.6), V(SUN_DIR.x*ARENA, 4.5 + SUN_DIR.y*12, SUN_DIR.z*ARENA)]];
   // a few soldiers in view at fighting distance, as in a real match (they're the costliest thing to draw)
   const keep = bots.map(b => [b.group.visible, b.group.position.clone(), b.castNow]);
@@ -10498,9 +10618,12 @@ async function benchmark() {
   // (a hidden or minimised window gets no frames: then it gives up, takes a middle preset and doesn't remember it)
   let stalled = false;
   const raf = () => new Promise(r => { let done = false; requestAnimationFrame(t => { done = true; r(t); }); setTimeout(() => { if (!done) { stalled = true; r(performance.now()); } }, 1500); });
+  // paced frames can't show headroom (a 2 ms frame and an 8 ms frame both wait for the same refresh), so each view is
+  // also drawn 8 times back to back with one GPU sync at the end: the real cost of a frame
+  let cost = 0;
   const time = async i => {
     applyPreset(i);
-    let worst = 0;
+    let worst = 0; cost = 0;
     for (const v of views) {
       setView(v);
       for (let k = 0; k < 3; k++) { renderFrame(1/60); sync(); }
@@ -10521,9 +10644,10 @@ async function benchmark() {
   let pick = -1, pickHalf = -1;
   for (let i = 0; i < PRESETS.length; i++) {
     $('play').textContent = `Tuning graphics ${Math.round(i / PRESETS.length * 100)}%`;
-    const ms = await time(i); res.push({ i, ms: +ms.toFixed(1) });
+    const ms = await time(i); res.push({ i, ms: +ms.toFixed(1), cost: +cost.toFixed(1) });
     if (stalled) break;
     if (pickHalf < 0 && ms <= budget(targetFps / 2)) pickHalf = i;
+    // keeps up, with a quarter of the frame to spare for firefights (smoke, explosions, a squad on screen)
     if (ms <= budget(targetFps)) { pick = i; break; }
   }
   benchResults = res;
@@ -10534,7 +10658,7 @@ async function benchmark() {
   if (targetFps >= 90 && pickHalf >= 0) { frameCap = targetFps / 2; return pickHalf; }
   return PRESETS.length - 1;
 }
-const benchKey = () => `boomBench|v9|${MAP_ID}|${innerWidth}x${innerHeight}@${devicePixelRatio}|${targetFps}`;
+const benchKey = () => `boomBench|v12|${MAP_ID}|${innerWidth}x${innerHeight}@${devicePixelRatio}|${targetFps}`;
 function saveBench(p) { store.set(benchKey(), JSON.stringify({ preset: p, cap: frameCap })); }
 const perf = { t: 0, frames: 0, worst: 0, slow: 0, good: 0, probation: 0, blockUntil: 0, floor: 0 };
 // the next cheaper (dir 1) or richer (dir -1) preset with the same post-processing setting; only when there's
@@ -10731,7 +10855,7 @@ Promise.all([detectRefresh().then(hz => { targetFps = Math.round(hz); bootMark('
   plantGrassClumps().then(n => { window.BOOM_GRASS = n; PLOD.dirty = true; try { renderer.compile(scene, camera); } catch (e) {} });   // compile the late-loading plant shaders now, not on first sight mid-match
   if (!opOk(myOp)) myOp = 'vanguard';
   if (!skinUnlocked(OP_SKIN[mySkin] || OP_SKIN.standard)) mySkin = 'standard';
-  bots = MAP_ID === 'town' ? [] : brBotList().map(([n, c]) => makeBot(n, c));   // 2.7: the town has no bots until the new characters arrive
+  bots = brBotList().map(([n, c]) => makeBot(n, c));
   bots.forEach(b => { const op = randomOp(); setOperator(b, op, randomSkin(op)); b.lvTag = botLv(); });
   KC.avatar = makeBot('You', 0xffb14a); fighters.splice(fighters.indexOf(KC.avatar), 1);   // only ever seen in your killcam
   KC.avatar.group.visible = false; setOperator(KC.avatar, myOp, mySkin); applySleeveSkin();

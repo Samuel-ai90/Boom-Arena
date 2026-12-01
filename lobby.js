@@ -485,10 +485,10 @@
     </header>
     <section class="lb-left">
       <div class="lb-modeb" id="lbModeB" title="Change match type"><div class="lb-emb" id="lbEmb"></div><div class="lb-mt"><b id="lbModeName"></b><small id="lbModeDesc"></small></div></div>
-      <button class="lb-map" id="lbMap" title="Change map"><div class="th" id="lbMapTh"></div><div class="tx">${ico('pin')}<div><b id="lbMapName"></b><small>PRIMARY MAP</small></div></div></button>
+      <button class="lb-map" id="lbMap" title="Change map"><div class="th" id="lbMapTh"></div><div class="tx">${ico('pin')}<div><b id="lbMapName"></b><small id="lbMapSub">PRIMARY MAP</small></div></div></button>
       <div class="lb-sp"></div>
       <div class="lb-pn lb-daily" id="lbDailyP" title="All challenges and the season pass"><div class="lb-ph"><span class="t">DAILY CHALLENGES</span><span class="r">${ico('clock')}<span id="lbReset"></span></span></div><div id="lbDaily"></div></div>
-      <div class="lb-fill lb-st">${ico('users')}<span class="onl">UP TO 8 PLAYERS · BOTS FILL IN</span><span class="pz">MATCH PAUSED</span><button class="lb-leave" id="lbLeave">LEAVE MATCH</button></div>
+      <div class="lb-fill lb-st">${ico('users')}<span class="onl">${typeof ONE_MAP !== 'undefined' && ONE_MAP ? '4 V 4 · BOTS FILL IN' : 'UP TO 8 PLAYERS · BOTS FILL IN'}</span><span class="pz">MATCH PAUSED</span><button class="lb-leave" id="lbLeave">LEAVE MATCH</button></div>
       <div class="lb-fill lb-net" id="lbNet">${ico('net')}<span class="sqf">ONLINE</span><button class="st" id="lbNetSt" title="Name, invite link, join a friend"></button><button class="lb-inv" id="lbInvite" title="Invite friends to your match">${ico('users')}INVITE</button><button class="sw" id="lbOnline" title="Play against people online (bots fill the empty places)"></button></div>
       <button class="lb-play" id="lbPlay">
         <svg class="brush" viewBox="0 0 400 124" preserveAspectRatio="none" aria-hidden="true"><defs>
@@ -768,6 +768,7 @@
     $('lbModeName').textContent = m.name.toUpperCase();
     $('lbModeDesc').textContent = m.desc.length > 60 ? m.desc.split('. ')[0] + '.' : m.desc;
     $('lbMapName').textContent = MAPDEF.name.toUpperCase();
+    if (BR_ONLY) { $('lbMapSub').textContent = 'MORE MAPS LATER'; $('lbModeDesc').textContent = '4 v 4 · 7 bots fill the match'; }
     $('lbPlaySub').textContent = paused ? `MATCH IN PROGRESS · ${m.name} | ${MAPDEF.name}` : `${m.name} | ${MAPDEF.name}`;
     $('lbPlayT').textContent = paused ? 'RESUME' : 'PLAY';
     const n = typeof fighters !== 'undefined' && fighters.length ? fighters.length : 8;
@@ -784,6 +785,8 @@
     if (s.on) $('lbCnt').textContent = `${s.people.length}/${n}`;
   }
   function netPanel() {
+    if (BR_ONLY) { for (const id of ['lbNetSt', 'lbInvite', 'lbOnline']) $(id).style.display = 'none';
+      const q = $('lbNet').querySelector('.sqf'); q.textContent = 'Online play is off while Boom Town is being built'; q.style.cssText = 'opacity:.7;font-weight:400;letter-spacing:0;text-transform:none'; $('lbNet').style.pointerEvents = 'none'; return; }
     const s = ns(), any = netAny(), sw = $('lbOnline');
     el.classList.toggle('online', any); el.classList.toggle('netin', !!(s && s.on));
     sw.textContent = any ? 'ON' : 'OFF'; sw.classList.toggle('on', any);
@@ -820,10 +823,10 @@
   }
   function squadPanel() {
     if (netAny()) return netSquad();
-    $('lbSqT').textContent = 'YOUR SQUAD';
+    $('lbSqT').textContent = BR_ONLY ? 'YOUR FIRETEAM' : 'YOUR SQUAD';
     const row = (i, name, key, sub, crown) => `<div class="lb-sq" style="--c:${SLOT_COL[i]}"><div class="av" style="${faceCss(key)}">${face(key) ? '' : ico('helm')}</div><div class="nm"><b>${crown ? ico('crown') : ''}${esc(name)}</b><small>${sub}</small></div></div>`;
     $('lbSquad').innerHTML = row(0, myName(), myKey(), `<i></i>${opName()} · Level ${myLevel()}`, true) + mates().map((m, k) => row(k + 1, m.name, m.op + '|' + m.skin, `Bot · ${OPS[m.op] ? OPS[m.op].name : ''}`)).join('');
-    $('lbSqN').textContent = `${squadSize()}/4`;
+    $('lbSqN').textContent = BR_ONLY ? `${squadSize()} of 8 in the match` : `${squadSize()}/4`;
   }
   // online: the people in your match (bots take every empty place, up to 8)
   function netSquad() {
@@ -839,21 +842,24 @@
   function setsPanel() {
     const s = ns(), live = !!(s && (s.on || s.connecting)), lockMatch = paused || live;
     const rows = [
-      ['mode', 'Match type', MODES[MODE].name, lockMatch],
-      ['map', 'Map', MAPDEF.name, lockMatch],
+      ['mode', 'Match type', MODES[MODE].name, lockMatch || BR_ONLY],
+      ['map', 'Map', MAPDEF.name, lockMatch || BR_ONLY],
+      ['diff', 'Bot difficulty', DIFF_NAME[S.difficulty] || S.difficulty, live],
       ['time', 'Time limit', `${S.timeLimit} Minutes`, live],
       ['score', 'Score limit', scoreText(), live || MODE === 'wz' || MODE === 'gun'],
       ['ff', 'Friendly fire', S.friendlyFire ? 'On' : 'Off', live || !MODES[MODE].teams],
       ['sp', 'Spawn protection', S.spawnProtect ? 'On' : 'Off', live],
     ];
-    const why = k => live ? 'The online match sets this' : paused && (k === 'mode' || k === 'map') ? 'Leave the match to change this' : 'Not used in this mode';
+    const why = k => BR_ONLY && (k === 'mode' || k === 'map') ? 'More modes and maps later' : live ? 'The online match sets this' : paused && (k === 'mode' || k === 'map') ? 'Leave the match to change this' : 'Not used in this mode';
     $('lbSets').innerHTML = rows.map(([k, l, v, lk]) => `<button class="lb-row ${lk ? 'locked' : ''}" data-k="${k}" title="${lk ? why(k) : (k === 'mode' || k === 'map' ? 'Choose' : 'Click to change · applies from the next match')}"><span>${l}</span><b>${esc(v)}</b>${ico(lk ? 'lock' : 'chev')}</button>`).join('');
     $('lbSets').querySelectorAll('.lb-row').forEach(b => b.onclick = () => { if (b.classList.contains('locked')) { if (live) toastMsg('THE ONLINE MATCH SETS THIS', 'Leave the match to play your own rules'); else if (paused && (b.dataset.k === 'mode' || b.dataset.k === 'map')) toastMsg('LEAVE THE MATCH TO CHANGE THIS'); return; } setRow(b.dataset.k); });
   }
+  const DIFF_ORDER = ['easy', 'normal', 'hard', 'veteran'], DIFF_NAME = { easy: 'Easy', normal: 'Normal', hard: 'Hard', veteran: 'Veteran' };
   const next = (arr, v) => arr[(arr.indexOf(v) + 1) % arr.length];
   function setRow(k) {
     if (k === 'mode') return modesSheet();
     if (k === 'map') return mapsSheet();
+    if (k === 'diff') S.difficulty = next(DIFF_ORDER, S.difficulty);
     if (k === 'time') S.timeLimit = next(TIME_OPTS, S.timeLimit);
     if (k === 'score') S.scoreLimit = next(SCORE_OPTS, S.scoreLimit);
     if (k === 'ff') S.friendlyFire = !S.friendlyFire;
@@ -1129,8 +1135,9 @@
   $('lbMe').onclick = locker;
   $('lbDailyP').onclick = () => tab('BATTLE PASS', 'ch');
   const netLive = () => { const s = ns(); return !!(s && (s.on || s.connecting)); };
-  $('lbModeB').onclick = () => { if (netLive()) return toastMsg('THE ONLINE MATCH SETS THE MODE', 'Leave the match to pick another'); if (paused) return toastMsg('LEAVE THE MATCH TO CHANGE MODE'); modesSheet(); };
-  $('lbMap').onclick = () => { if (netLive()) return toastMsg('THE ONLINE MATCH SETS THE MAP', 'Leave the match to pick another'); if (paused) return toastMsg('LEAVE THE MATCH TO CHANGE MAP'); mapsSheet(); };
+  if (BR_ONLY) { $('lbModeB').onclick = $('lbMap').onclick = null; $('lbModeB').title = $('lbMap').title = 'More modes and maps later'; $('lbModeB').style.cursor = $('lbMap').style.cursor = 'default'; }
+  else $('lbModeB').onclick = () => { if (netLive()) return toastMsg('THE ONLINE MATCH SETS THE MODE', 'Leave the match to pick another'); if (paused) return toastMsg('LEAVE THE MATCH TO CHANGE MODE'); modesSheet(); };
+  if (!BR_ONLY) $('lbMap').onclick = () => { if (netLive()) return toastMsg('THE ONLINE MATCH SETS THE MAP', 'Leave the match to pick another'); if (paused) return toastMsg('LEAVE THE MATCH TO CHANGE MAP'); mapsSheet(); };
   $('lbOnline').onclick = onlineToggle;
   $('lbNetSt').onclick = $('lbInvite').onclick = () => onlineSheet();
 
